@@ -39,4 +39,4 @@ def setup_logging(settings: Settings) -> None:
 
     # Log startup information
     logger = logging.getLogger(__name__)
-    logger.info(f"Logging configured with level: {level}")
+    logger.info("Logging configured with level: %s", level)

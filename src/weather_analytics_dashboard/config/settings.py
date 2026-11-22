@@ -162,7 +162,7 @@ def get_settings() -> Settings:
         for error in e.errors():
             loc = " -> ".join(str(loc).upper() for loc in error["loc"])
             msg = error["msg"]
-            logger.critical(f"  • {loc}: {msg}")
+            logger.critical("  • %s: %s", loc, msg)
 
         logger.critical("=" * 60)
         logger.critical("💡 Tip: Copy .env.example to .env")
