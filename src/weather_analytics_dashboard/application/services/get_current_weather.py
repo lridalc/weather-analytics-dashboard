@@ -41,7 +41,7 @@ class GetCurrentWeatherService:
             LocationNotFoundError: If the location cannot be resolved.
         """
 
-        logger.info(f"Getting current weather for location: {location}")
+        logger.info("Getting current weather for location: %s", location)
 
         # Delegate to the provider - no business logic here
         weather_data = await self._weather_provider.get_current_weather(location)

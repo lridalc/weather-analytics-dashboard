@@ -56,8 +56,8 @@ def bootstrap(settings: Settings | None = None) -> Container:
 
     logger.info("Bootstrapping Weather Analytics Dashboard...")
 
-    logger.info(f"Environment: {settings.environment}")
-    logger.info(f"Log level: {settings.log_level}")
+    logger.info("Environment: %s", settings.environment)
+    logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
     # 3. Build Infrastructure Layer (in future phases)
