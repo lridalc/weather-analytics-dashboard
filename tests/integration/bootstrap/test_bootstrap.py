@@ -14,9 +14,13 @@ We explicitly avoid testing:
 - Caching behavior (covered elsewhere)
 """
 
+import httpx
 import pytest
 
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
+from weather_analytics_dashboard.infrastructure.weather_providers import (
+    OpenMeteoAdapter,
+)
 
 
 class TestBootstrap:
@@ -115,3 +119,64 @@ class TestBootstrap:
 
         with pytest.raises(ConfigurationError):
             bootstrap()
+
+
+class TestWiring:
+    """Infrastructure built by bootstrap(): provider, shared HTTP client, shutdown."""
+
+    def test_container_holds_open_meteo_adapter_as_weather_provider(self, settings):
+        """bootstrap() should wire OpenMeteoAdapter as the weather provider."""
+        container = bootstrap(settings=settings)
+
+        assert isinstance(container.weather_provider, OpenMeteoAdapter)
+
+    async def test_lookup_goes_through_geocoding_then_weather_urls_from_settings(
+        self, isolated_settings, httpx_mock
+    ):
+        """The wired provider should call geocoding, then forecast, at settings URLs."""
+        settings = isolated_settings(
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        weather = await container.weather_provider.get_current_weather("Madrid")
+
+        requested = [(r.url.host, r.url.path) for r in httpx_mock.get_requests()]
+        assert requested == [
+            ("geocoding.test", "/v1/search"),
+            ("weather.test", "/v1/forecast"),
+        ]
+        assert weather.temperature == 8.5
+
+    def test_http_client_uses_request_timeout_from_settings(self, isolated_settings):
+        """The shared HTTP client should time out after request_timeout_seconds."""
+        settings = isolated_settings(request_timeout_seconds=7)
+
+        container = bootstrap(settings=settings)
+
+        assert container.http_client.timeout == httpx.Timeout(7)
+
+    def test_http_client_does_not_follow_redirects(self, settings):
+        """The shared HTTP client should leave redirects to the adapters."""
+        container = bootstrap(settings=settings)
+
+        assert container.http_client.follow_redirects is False
+
+    async def test_aclose_closes_http_client(self, settings):
+        """Container.aclose() should close the shared HTTP client."""
+        container = bootstrap(settings=settings)
+
+        await container.aclose()
+
+        assert container.http_client.is_closed

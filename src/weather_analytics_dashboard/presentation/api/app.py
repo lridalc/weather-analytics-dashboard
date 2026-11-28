@@ -24,7 +24,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
 
     @asynccontextmanager
-    async def lifespan(app_: FastAPI) -> AsyncIterator[None]:  # pragma: no cover
+    async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         """Application lifecycle management.
 
         Initializes the dependency container at startup and cleans up at shutdown.
@@ -41,8 +41,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         yield
 
-        # 3. Cleanup phase (future: close DB, HTTP clients, etc.)
+        # 3. Cleanup phase
         logger.info("🛑 Shutting down Weather Analytics Dashboard...")
+        await container.aclose()
+
+        logger.info("✅ Application shutdown complete")
 
     app = FastAPI(
         title="Weather Analytics Dashboard",

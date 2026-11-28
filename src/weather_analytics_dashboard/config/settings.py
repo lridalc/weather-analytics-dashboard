@@ -93,7 +93,7 @@ class Settings(BaseSettings):
         default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
         title="Request max timeout seconds",
         description="Max timeout seconds for a single HTTP request/response",
-        ge=0,
+        ge=1,
     )
 
     retry_max_attempts: int = Field(
