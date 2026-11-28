@@ -17,11 +17,15 @@ class WeatherProviderPort(Protocol):
     Infrastructure adapters (e.g. Open-Meteo, OpenWeatherMap) must implement this
     protocol."""
 
-    async def get_current_weather(self, location: str) -> "WeatherData":
+    async def get_current_weather(
+        self, location: str, country_code: str | None = None
+    ) -> "WeatherData":
         """Get current weather for a location.
 
         Args:
-            location: City or location name (e.g., "Madrid").
+            location: City or location name (e.g., "Madrid"), passed unchanged.
+            country_code: ISO-3166-1 alpha-2 code to restrict the search to one
+                country (e.g., "ES"), or None to search everywhere.
 
         Returns:
             WeatherData: Current weather data.
@@ -30,6 +34,7 @@ class WeatherProviderPort(Protocol):
             LocationNotFoundError: If the location cannot be resolved.
             WeatherProviderUnavailableError: If the provider is temporarily unavailable.
             WeatherProviderInvalidRequestError: If the request is malformed.
+            WeatherProviderInvalidResponseError: If the response cannot be understood.
             WeatherProviderRateLimitError: If the rate limit is exceeded.
         """
         ...

@@ -48,6 +48,17 @@ class WeatherProviderInvalidRequestError(WeatherProviderError):
         super().__init__(details)
 
 
+class WeatherProviderInvalidResponseError(WeatherProviderError):
+    """Raised when the provider response cannot be understood.
+
+    This includes non-JSON bodies and payloads without the expected fields. It may
+    mean the provider changed its format, so the adapter should be reviewed.
+    """
+
+    def __init__(self, details: str = "Invalid provider response") -> None:
+        super().__init__(details)
+
+
 class LocationNotFoundError(WeatherProviderError):
     """Raised when a location was not found.
 

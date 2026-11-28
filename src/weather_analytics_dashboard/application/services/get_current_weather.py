@@ -25,11 +25,15 @@ class GetCurrentWeatherService:
         """
         self._weather_provider = weather_provider
 
-    async def execute(self, location: str) -> "WeatherData":
+    async def execute(
+        self, location: str, country_code: str | None = None
+    ) -> "WeatherData":
         """Execute the use case to get current weather.
 
         Args:
             location: City or location name (e.g., "Madrid").
+            country_code: ISO-3166-1 alpha-2 code to restrict the search to one
+                country (e.g., "ES"), or None to search everywhere.
 
         Returns:
             WeatherData: Current weather data for the location.
@@ -38,13 +42,16 @@ class GetCurrentWeatherService:
             WeatherProviderUnavailableError: If the provider is temporarily unavailable.
             WeatherProviderRateLimitError: If the rate limit is exceeded.
             WeatherProviderInvalidRequestError: If the request is malformed.
+            WeatherProviderInvalidResponseError: If the response cannot be understood.
             LocationNotFoundError: If the location cannot be resolved.
         """
 
         logger.info("Getting current weather for location: %s", location)
 
         # Delegate to the provider - no business logic here
-        weather_data = await self._weather_provider.get_current_weather(location)
+        weather_data = await self._weather_provider.get_current_weather(
+            location, country_code=country_code
+        )
 
         logger.info(
             "Successfully retrieved current weather for %s: %.1fºC",
