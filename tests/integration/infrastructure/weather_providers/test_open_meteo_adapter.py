@@ -1,0 +1,382 @@
+"""Integration tests for OpenMeteoAdapter against the HTTPX client contract.
+
+Response shapes mirror the real Open-Meteo forecast API, checked on 2026-11-22: the
+weather lives in a "current" object and its "time" has no timezone (UTC by default).
+Geocoding is replaced by a fake: GeocodingService has its own tests.
+"""
+
+import json
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from weather_analytics_dashboard.domain import (
+    LocationNotFoundError,
+    ResolvedLocation,
+    WeatherProviderInvalidRequestError,
+    WeatherProviderInvalidResponseError,
+    WeatherProviderRateLimitError,
+    WeatherProviderUnavailableError,
+)
+from weather_analytics_dashboard.infrastructure.geocoding import (
+    Coordinates,
+    GeocodingResult,
+)
+from weather_analytics_dashboard.infrastructure.weather_providers import (
+    OpenMeteoAdapter,
+)
+
+BASE_URL = "https://weather.test/v1"
+MADRID_COORDINATES = Coordinates(latitude=40.4165, longitude=-3.70256)
+MADRID_RESULT = GeocodingResult(
+    coordinates=MADRID_COORDINATES,
+    resolved_location=ResolvedLocation(
+        name="Madrid", region="Madrid", country_code="ES"
+    ),
+)
+CURRENT_BLOCK = {"time": "2026-11-22T14:45", "interval": 900, "temperature_2m": 13.8}
+FORECAST_RESPONSE = {
+    "latitude": 40.39599,
+    "longitude": -3.6793447,
+    "current": CURRENT_BLOCK,
+}
+# Every error GeocodingService can raise: an except clause aimed at one concrete
+# type would slip past a test that only used their common base class.
+GEOCODING_ERRORS = [
+    pytest.param(LocationNotFoundError("Atlantis"), id="location_not_found"),
+    pytest.param(WeatherProviderUnavailableError(), id="geocoding_unavailable"),
+    pytest.param(WeatherProviderRateLimitError(), id="geocoding_rate_limited"),
+    pytest.param(WeatherProviderInvalidRequestError(), id="geocoding_invalid_request"),
+    pytest.param(
+        WeatherProviderInvalidResponseError(), id="geocoding_invalid_response"
+    ),
+]
+
+
+def forecast_response_with_temperature(temperature: object) -> dict[str, object]:
+    """Return FORECAST_RESPONSE with temperature_2m replaced."""
+    return {
+        **FORECAST_RESPONSE,
+        "current": {**CURRENT_BLOCK, "temperature_2m": temperature},
+    }
+
+
+class FakeGeocodingService:
+    """Stand in for GeocodingService: resolve every location to Madrid.
+
+    When built with an exception, resolve raises it instead, so tests can
+    simulate a location that is not found or an unavailable geocoding API. It
+    records the country code of each call, so tests can check it was passed on.
+    """
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self._error = error
+        self.country_codes: list[str | None] = []
+
+    async def resolve(
+        self, location: str, country_code: str | None = None
+    ) -> GeocodingResult:
+        self.country_codes.append(country_code)
+        if self._error is not None:
+            raise self._error
+        return MADRID_RESULT
+
+
+@pytest.fixture
+async def http_client():
+    """Create the HTTP client that OpenMeteoAdapter receives by injection."""
+    async with httpx.AsyncClient() as client:
+        yield client
+
+
+@pytest.fixture
+def geocoding():
+    """Provide the fake geocoding service, so tests can inspect its calls."""
+    return FakeGeocodingService()
+
+
+@pytest.fixture
+def adapter(http_client, geocoding):
+    """Provide an OpenMeteoAdapter wired to the fake geocoding service."""
+    return OpenMeteoAdapter(
+        http_client=http_client,
+        base_url=BASE_URL,
+        geocoding_service=geocoding,
+    )
+
+
+class TestGetCurrentWeather:
+    """Successful weather lookup."""
+
+    async def test_returns_temperature_from_current_block(self, adapter, httpx_mock):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert weather.temperature == 13.8
+
+    async def test_keeps_location_name_as_received(self, adapter, httpx_mock):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+        location = "  san Sebastián "
+
+        weather = await adapter.get_current_weather(location)
+
+        assert weather.location == location
+
+    async def test_returns_location_resolved_by_geocoding(self, adapter, httpx_mock):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert weather.resolved_location == MADRID_RESULT.resolved_location
+
+    async def test_passes_country_code_to_geocoding(
+        self, adapter, geocoding, httpx_mock
+    ):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        await adapter.get_current_weather("Madrid", country_code="ES")
+
+        assert geocoding.country_codes == ["ES"]
+
+    async def test_searches_everywhere_without_country_code(
+        self, adapter, geocoding, httpx_mock
+    ):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        await adapter.get_current_weather("Madrid")
+
+        assert geocoding.country_codes == [None]
+
+    async def test_returns_timestamp_from_current_block_as_utc(
+        self, adapter, httpx_mock
+    ):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert weather.timestamp == datetime(2026, 11, 22, 14, 45, tzinfo=UTC)
+
+    async def test_requests_forecast_for_geocoded_coordinates(
+        self, adapter, httpx_mock
+    ):
+        httpx_mock.add_response(json=FORECAST_RESPONSE)
+
+        await adapter.get_current_weather("Madrid")
+
+        request = httpx_mock.get_request()
+        assert request.url.path == "/v1/forecast"
+        assert dict(request.url.params) == {
+            "latitude": str(MADRID_COORDINATES.latitude),
+            "longitude": str(MADRID_COORDINATES.longitude),
+            "current": "temperature_2m",
+        }
+
+    async def test_returns_negative_temperature(self, adapter, httpx_mock):
+        temperature = -4.5
+        httpx_mock.add_response(json=forecast_response_with_temperature(temperature))
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert weather.temperature == temperature
+
+    async def test_returns_integer_temperature_as_float(self, adapter, httpx_mock):
+        temperature = 13
+        httpx_mock.add_response(json=forecast_response_with_temperature(temperature))
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert isinstance(weather.temperature, float)
+        assert weather.temperature == temperature
+
+
+class TestLocationResolution:
+    """Delegation to the geocoding service."""
+
+    @pytest.mark.parametrize("error", GEOCODING_ERRORS)
+    async def test_propagates_geocoding_error_unchanged(
+        self, http_client, httpx_mock, error
+    ):
+        adapter = OpenMeteoAdapter(
+            http_client=http_client,
+            base_url=BASE_URL,
+            geocoding_service=FakeGeocodingService(error=error),
+        )
+
+        with pytest.raises(type(error)) as exc_info:
+            await adapter.get_current_weather("Atlantis")
+
+        assert exc_info.value is error
+
+    @pytest.mark.parametrize("error", GEOCODING_ERRORS)
+    async def test_does_not_request_forecast_when_geocoding_fails(
+        self, http_client, httpx_mock, error
+    ):
+        adapter = OpenMeteoAdapter(
+            http_client=http_client,
+            base_url=BASE_URL,
+            geocoding_service=FakeGeocodingService(error=error),
+        )
+
+        with pytest.raises(type(error)):
+            await adapter.get_current_weather("Atlantis")
+
+        assert httpx_mock.get_requests() == []
+
+
+class TestErrorTranslation:
+    """Translation of HTTP and transport failures to domain exceptions."""
+
+    async def test_rate_limit_response_raises_rate_limit_error(
+        self, adapter, httpx_mock
+    ):
+        httpx_mock.add_response(status_code=429)
+
+        with pytest.raises(WeatherProviderRateLimitError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize("status_code", [400, 401, 404])
+    async def test_client_error_raises_invalid_request_error(
+        self, adapter, httpx_mock, status_code
+    ):
+        httpx_mock.add_response(status_code=status_code)
+
+        with pytest.raises(WeatherProviderInvalidRequestError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize("status_code", [500, 503])
+    async def test_server_error_raises_unavailable_error(
+        self, adapter, httpx_mock, status_code
+    ):
+        httpx_mock.add_response(status_code=status_code)
+
+        with pytest.raises(WeatherProviderUnavailableError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize("status_code", [301, 302])
+    async def test_redirect_raises_invalid_response_error(
+        self, adapter, httpx_mock, status_code
+    ):
+        # A valid body proves the adapter does not read a redirect.
+        httpx_mock.add_response(status_code=status_code, json=FORECAST_RESPONSE)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize(
+        "transport_error",
+        [
+            httpx.ConnectTimeout("connect timed out"),
+            httpx.ReadTimeout("read timed out"),
+            httpx.ConnectError("connection refused"),
+        ],
+        ids=["connect_timeout", "read_timeout", "connect_error"],
+    )
+    async def test_transport_failure_raises_unavailable_without_retrying(
+        self, adapter, httpx_mock, transport_error
+    ):
+        httpx_mock.add_exception(transport_error)
+
+        with pytest.raises(WeatherProviderUnavailableError):
+            await adapter.get_current_weather("Madrid")
+
+        assert len(httpx_mock.get_requests()) == 1
+
+
+class TestMalformedResponse:
+    """Validation of the external payload."""
+
+    @pytest.mark.parametrize(
+        "body",
+        [b"<html>Bad gateway</html>", b"\xff"],
+        ids=["html_page", "invalid_utf8"],
+    )
+    async def test_non_json_body_raises_invalid_response_error(
+        self, adapter, httpx_mock, body
+    ):
+        httpx_mock.add_response(content=body)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize("payload", [[], "sunny"], ids=["json_list", "json_string"])
+    async def test_payload_not_an_object_raises_invalid_response_error(
+        self, adapter, httpx_mock, payload
+    ):
+        httpx_mock.add_response(json=payload)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"latitude": 40.39599, "longitude": -3.6793447},
+            {**FORECAST_RESPONSE, "current": None},
+            {**FORECAST_RESPONSE, "current": [CURRENT_BLOCK]},
+        ],
+        ids=["missing", "null", "list"],
+    )
+    async def test_invalid_current_block_raises_invalid_response_error(
+        self, adapter, httpx_mock, payload
+    ):
+        httpx_mock.add_response(json=payload)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {**FORECAST_RESPONSE, "current": {"time": "2026-11-22T14:45"}},
+            forecast_response_with_temperature(None),
+            forecast_response_with_temperature("13.8"),
+            forecast_response_with_temperature(True),
+        ],
+        ids=["missing", "null", "numeric_text", "boolean"],
+    )
+    async def test_non_numeric_temperature_raises_invalid_response_error(
+        self, adapter, httpx_mock, payload
+    ):
+        httpx_mock.add_response(json=payload)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize(
+        "temperature", [float("nan"), float("inf")], ids=["nan", "infinity"]
+    )
+    async def test_non_finite_temperature_raises_invalid_response_error(
+        self, adapter, httpx_mock, temperature
+    ):
+        # pytest-httpx refuses NaN in json=, but Python's json writes and reads it
+        # (and Infinity) although the JSON standard forbids them.
+        body = json.dumps(forecast_response_with_temperature(temperature))
+        httpx_mock.add_response(content=body.encode())
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    @pytest.mark.parametrize(
+        "time",
+        [None, "yesterday", 1763822700],
+        ids=["null", "unparseable_text", "unix_timestamp"],
+    )
+    async def test_invalid_time_raises_invalid_response_error(
+        self, adapter, httpx_mock, time
+    ):
+        current = {**CURRENT_BLOCK, "time": time}
+        httpx_mock.add_response(json={**FORECAST_RESPONSE, "current": current})
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    async def test_missing_time_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        current = {"interval": 900, "temperature_2m": 13.8}
+        httpx_mock.add_response(json={**FORECAST_RESPONSE, "current": current})
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
