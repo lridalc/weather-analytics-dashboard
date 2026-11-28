@@ -184,12 +184,19 @@ class TestSettings:
         errors = exc_info.value.errors()
         assert any("cache_max_size" in e["loc"] for e in errors)
 
-    def test_request_timeout_seconds_zero_is_allowed(self, monkeypatch):
-        """Zero timeout seconds should be allowed (disables timeout)."""
-        monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
+    def test_request_timeout_seconds_minimum_value_is_one(self, monkeypatch):
+        """Request timeout minimum value should be 1: httpx reads 0 as no time."""
+        monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "1")
 
         settings = Settings()
-        assert settings.request_timeout_seconds == 0
+        assert settings.request_timeout_seconds == 1
+
+        monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
+        with pytest.raises(ValidationError) as exc_info:
+            Settings()
+
+        errors = exc_info.value.errors()
+        assert any("request_timeout_seconds" in e["loc"] for e in errors)
 
     def test_retry_max_attempts_zero_is_allowed(self, monkeypatch):
         """Zero retry attempts should be allowed (disables retries)."""
