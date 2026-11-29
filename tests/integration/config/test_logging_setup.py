@@ -96,12 +96,9 @@ class TestIdempotency:
 
 
 class TestThirdPartyLoggers:
-    """Noisy library loggers are raised to WARNING."""
+    """Noisy library loggers are raised to WARNING; uvicorn's access log is not."""
 
-    @pytest.mark.parametrize(
-        "logger_name",
-        ["httpx", "httpcore", "urllib3", "uvicorn.access"],
-    )
+    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore", "urllib3"])
     def test_external_loggers_are_silenced(self, settings, logger_name):
         """External noisy libraries should be set to WARNING or higher."""
         setup_logging(settings)
@@ -109,3 +106,12 @@ class TestThirdPartyLoggers:
         logger = logging.getLogger(logger_name)
 
         assert logger.level >= logging.WARNING
+
+    def test_uvicorn_access_log_is_left_to_uvicorn(self, settings, monkeypatch):
+        """Access lines are uvicorn's to show or hide (--no-access-log)."""
+        access_logger = logging.getLogger("uvicorn.access")
+        monkeypatch.setattr(access_logger, "level", logging.INFO)
+
+        setup_logging(settings)
+
+        assert access_logger.level == logging.INFO
