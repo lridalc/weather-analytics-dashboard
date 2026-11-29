@@ -37,22 +37,13 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # ==================================================================================
-    # WEATHER PROVIDER
-    # ==================================================================================
-
+    # Weather provider
     weather_api_url: str = "https://api.open-meteo.com/v1"
 
-    # ==================================================================================
-    # GEOCODING PROVIDER
-    # ==================================================================================
-
+    # Geocoding provider
     geocoding_api_url: str = "https://geocoding-api.open-meteo.com/v1"
 
-    # ==================================================================================
-    # RATE LIMITING
-    # ==================================================================================
-
+    # Rate limiting
     rate_limit_rpm: int = Field(
         default=DEFAULT_RATE_LIMIT_RPM,
         title="Rate limit requests",
@@ -60,10 +51,7 @@ class Settings(BaseSettings):
         ge=1,
     )
 
-    # ==================================================================================
-    # CACHING
-    # ==================================================================================
-
+    # Caching
     cache_ttl_weather: int = Field(
         default=DEFAULT_CACHE_TTL_WEATHER,
         title="Weather data cache TTL",
@@ -85,10 +73,7 @@ class Settings(BaseSettings):
         ge=1,
     )
 
-    # ==================================================================================
-    # RESILIENCY
-    # ==================================================================================
-
+    # Resiliency
     request_timeout_seconds: int = Field(
         default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
         title="Request max timeout seconds",
@@ -113,10 +98,7 @@ class Settings(BaseSettings):
         ge=0,
     )
 
-    # ==================================================================================
-    # OBSERVABILITY
-    # ==================================================================================
-
+    # Observability
     environment: Environment = Field(
         default=DEFAULT_ENVIRONMENT,
         title="Environment",
