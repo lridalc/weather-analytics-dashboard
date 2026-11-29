@@ -215,6 +215,18 @@ class TestErrorMapping:
             "error": {"code": code, "message": error_message_for(exc)}
         }
 
+    def test_leaves_the_traceback_of_an_unexpected_error_to_the_server(
+        self, api_client, weather_service, caplog
+    ):
+        # Starlette re-raises after the handler for Exception, and the server logs
+        # that traceback: logging it here as well would print it twice.
+        weather_service.execute.side_effect = RuntimeError("boom")
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert [record for record in caplog.records if record.exc_info] == []
+
 
 class TestWiredEndpoint:
     """Request through the real container, with only the network mocked."""

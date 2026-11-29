@@ -69,8 +69,11 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        """Return 500 INTERNAL_ERROR, keeping the details in the logs only."""
-        logger.exception("Unexpected error while handling the request")
+        """Return 500 INTERNAL_ERROR, keeping the details in the logs only.
+
+        Starlette re-raises the exception after this handler, and the server logs
+        its traceback once: logging it here too would print it twice.
+        """
         return _error_response(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             ErrorCode.INTERNAL_ERROR,
