@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from weather_analytics_dashboard.application import GetCurrentWeatherService
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
 from weather_analytics_dashboard.domain import WeatherProviderPort
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
@@ -26,13 +27,13 @@ class Container:
         settings: Application configuration
         http_client: HTTP client shared by every outbound adapter; closed by aclose()
         weather_provider: Weather provider, typed as its domain port
+        get_current_weather_service: Current weather use case
     """
 
     settings: Settings
     http_client: httpx.AsyncClient
     weather_provider: WeatherProviderPort
-
-    # Application layer (to be added in future phases)
+    get_current_weather_service: GetCurrentWeatherService
 
     async def aclose(self) -> None:
         """Release the resources the container owns, such as the HTTP client."""
@@ -95,13 +96,15 @@ def bootstrap(settings: Settings | None = None) -> Container:
 
     # 5. Build Repositories (in future phases)
 
-    # 6. Build Application Services (in future phases)
+    # 6. Build Application Services
+    get_current_weather_service = GetCurrentWeatherService(weather_provider)
 
     # 7. Assemble and return container
     container = Container(
         settings=settings,
         http_client=http_client,
         weather_provider=weather_provider,
+        get_current_weather_service=get_current_weather_service,
     )
 
     logger.info("✅ Dependency graph built successfully")

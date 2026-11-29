@@ -209,3 +209,48 @@ class TestErrorMapping:
         assert response.json() == {
             "error": {"code": code, "message": error_message_for(exc)}
         }
+
+
+class TestWiredEndpoint:
+    """Request through the real container, with only the network mocked."""
+
+    def test_returns_the_weather_found_by_the_wired_provider(
+        self, settings, httpx_mock
+    ):
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {
+                        "name": "Atlantis",
+                        "latitude": 26.59,
+                        "longitude": -80.05,
+                        "admin1": "Florida",
+                        "country_code": "US",
+                    }
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-29T16:00", "temperature_2m": 20.3}}
+        )
+
+        # The with block runs the lifespan, which builds and closes the container.
+        with TestClient(create_app(settings)) as client:
+            response = client.get(
+                "/weather/current",
+                params={"location": "Atlantis", "country_code": "us"},
+            )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "location": "Atlantis",
+            "resolved_location": {
+                "name": "Atlantis",
+                "region": "Florida",
+                "country_code": "US",
+            },
+            "temperature": 20.3,
+            "timestamp": "2026-11-29T16:00:00Z",
+        }
+        geocoding_request = httpx_mock.get_requests()[0]
+        assert geocoding_request.url.params["countryCode"] == "US"
