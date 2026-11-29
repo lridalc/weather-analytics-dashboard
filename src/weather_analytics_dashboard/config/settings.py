@@ -90,8 +90,11 @@ class Settings(BaseSettings):
     # Resiliency
     request_timeout_seconds: int = Field(
         default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
-        title="Request max timeout seconds",
-        description="Max timeout seconds for a single HTTP request/response",
+        title="Request timeout seconds",
+        description=(
+            "Timeout in seconds for each phase of an HTTP request (connect, read, "
+            "write, pool), not for the whole request"
+        ),
         ge=1,
     )
 

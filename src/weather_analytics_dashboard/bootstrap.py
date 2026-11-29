@@ -44,8 +44,8 @@ def bootstrap(settings: Settings | None = None) -> Container:
     """Build the application dependency graph.
 
     This is the COMPOSITION ROOT. All object construction happens here.
-    The function is pure and side effect free (except for logging setup, which is
-    idempotent). This makes it perfect for testing. It performs no I/O, but the
+    Its only side effects are the logging setup, which is idempotent, and reading
+    the .env file when no settings are given. It makes no network calls, but the
     container owns an open HTTP client: the caller must await container.aclose().
 
     Args:
