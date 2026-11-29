@@ -122,19 +122,20 @@ def get_settings() -> Settings:
     Raises:
         ValidationError: If required settings are missing or invalid.
     """
-    # Configure minimal logging for fatal configuration errors
-    logging.basicConfig(
-        level=logging.CRITICAL,
-        format=LOG_FORMAT,
-        stream=sys.stderr,
-        force=True,
-    )
-
     logger = logging.getLogger(__name__)
 
     try:
         return Settings()  # type: ignore[call-arg]
     except ValidationError as e:
+        # setup_logging() needs valid settings, so the fatal error gets its own
+        # minimal configuration
+        logging.basicConfig(
+            level=logging.CRITICAL,
+            format=LOG_FORMAT,
+            stream=sys.stderr,
+            force=True,
+        )
+
         # Log the fatal error
         logger.critical("=" * 60)
         logger.critical("❌ FATAL: Configuration validation failed")
