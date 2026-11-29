@@ -27,7 +27,7 @@ def setup_logging(settings: Settings) -> None:
         logging.basicConfig(
             level=level,
             format=LOG_FORMAT,
-            stream=sys.stdout,
+            stream=sys.stderr,
             force=True,
         )
 
@@ -35,8 +35,7 @@ def setup_logging(settings: Settings) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
-    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
     # Log startup information
     logger = logging.getLogger(__name__)
-    logger.info(f"Logging configured with level: {level}")
+    logger.info("Logging configured with level: %s", level)

@@ -4,9 +4,9 @@
 
 **Purpose:** Portfolio project demonstrating modern Python practices for a data-focused web application.
 
-**Scale:** Local development + potential public demo (<100 requests/day expected)
+**Scale:** Local development, optionally in Docker (<100 requests/day expected)
 
-**Core constraint:** OpenWeatherMap free tier limits (60 calls/minute)
+**Core constraint:** External provider quota (Open-Meteo; RATE_LIMIT_RPM defaults to 250 calls/minute, see [ADR-024](#adr-024-mvp-weather-provider-selection))
 
 ---
 
@@ -25,7 +25,7 @@
 
 - Python 3.12+ with `uv` as package manager
 - `ruff` for linting/formatting (fast, replaces flake8/black/isort)
-- Type hints on all public APIs (mypy strict mode)
+- Type hints on all public APIs, checked by mypy (not strict mode: `warn_return_any` and `possibly-undefined` on top of the defaults)
 
 ---
 
@@ -65,11 +65,16 @@ Each ADR follows this structure:
 | ADR-016 | Config         | Configuration management         | Pydantic settings                  | [🔗](#adr-016-configuration-management-pydantic-settings) |
 | ADR-017 | Observability  | Logging                          | Standard library logging           | [🔗](#adr-017-logging-standard-library-logging-vs-structlog) |
 | ADR-018 | Presentation   | CLI framework                    | Click                              | [🔗](#adr-018-cli-framework-click-vs-typer) |
-| ADR-019 | Deployment     | Containerization                 | No Docker initially                | [🔗](#adr-019-containerization-no-docker-initially) |
+| ADR-019 | Deployment     | Containerization                 | No Docker initially (superseded)   | [🔗](#adr-019-containerization-no-docker-initially) |
 | ADR-020 | Testing        | Testing strategy                 | Layered testing approach           | [🔗](#adr-020-testing-strategy-layered-testing-approach) |
 | ADR-021 | Resilience     | Rate limiting strategy           | Global quota protection            | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |
 | ADR-022 | Architecture   | Dependency injection strategy    | Composition root (manual DI)       | [🔗](#adr-022-dependency-injection-strategy-composition-root-manual-di) |
 | ADR-023 | Architecture   | Module organization & naming     | Layer-first structure              | [🔗](#adr-023-module-organization--naming-convention) |
+| ADR-024 | External       | MVP weather provider             | Open-Meteo (no API key)            | [🔗](#adr-024-mvp-weather-provider-selection) |
+| ADR-025 | Presentation   | Web dashboard                    | Jinja2 + HTMX (server-rendered)    | [🔗](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) |
+| ADR-026 | Deployment     | Containerization                 | Docker + Docker Compose            | [🔗](#adr-026-containerization-docker-with-docker-compose) |
+| ADR-027 | External       | Location disambiguation          | Country filter + resolved location | [🔗](#adr-027-location-disambiguation-country-filter-and-resolved-location) |
+| ADR-028 | Error Handling | Error mapping location           | Presentation layer                 | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 
 ---
 
@@ -198,7 +203,7 @@ If validation becomes a performance bottleneck or requirements change significan
 
 ### Status
 
-Accepted
+Accepted (error code `CITY_NOT_FOUND` renamed to `LOCATION_NOT_FOUND` by [ADR-027](#adr-027-location-disambiguation-country-filter-and-resolved-location); mapping moved to the presentation layer and `RATE_LIMITED` added by [ADR-028](#adr-028-error-mapping-in-the-presentation-layer))
 
 ### Context
 
@@ -222,7 +227,7 @@ Implement layered error handling with explicit mapping at each boundary:
 1. **Infrastructure Layer:** Catch external exceptions, wrap as domain errors
 2. **Domain Layer:** Raise domain-specific exceptions only
 3. **Application Layer:** Map domain exceptions to application error codes
-4. **Presentation Layer:** Format errors for interface (JSON for API, text for CLI)
+4. **Presentation Layer:** Format errors for interface (JSON for API, text for CLI, HTML message for the web dashboard)
 
 ### Error Code Taxonomy
 
@@ -273,7 +278,7 @@ If error taxonomy becomes unwieldy (>20 error codes) or if interfaces need funda
 
 ### Status
 
-Accepted
+Accepted (port signature amended by [ADR-027](#adr-027-location-disambiguation-country-filter-and-resolved-location): optional country code)
 
 ### Context
 
@@ -450,7 +455,7 @@ Use `tenacity` to apply retry with exponential backoff at the HTTP client level,
 Configuration (via settings):
 
 - `RETRY_MAX_ATTEMPTS` (default: 3)
-- `RETRY_WAIT_SECONDS` initial wait (default: 1s, doubles each attempt)
+- `RETRY_INITIAL_WAIT_SECONDS` initial wait (default: 1s, doubles each attempt)
 
 Retry applies only to recoverable errors: connection errors, timeouts, and 5xx responses. 4xx errors (e.g., invalid API key, city not found) are not retried.
 
@@ -701,7 +706,7 @@ Accepted
 
 ### Context
 
-The application requires structured configuration for API keys, cache settings, and retry parameters. To maintain a clean abstraction over infrastructure, the configuration layer uses generic variable names (e.g., `WEATHER_API_KEY` rather than `OPENWEATHER_API_KEY`). Database connections are not exposed for configuration as the v1.0 deployment relies on a fixed local SQLite file.
+The application requires structured configuration for provider URLs, cache settings, and retry parameters. To maintain a clean abstraction over infrastructure, the configuration layer uses generic variable names (e.g., `WEATHER_API_URL` rather than `OPEN_METEO_API_URL`). Database connections are not exposed for configuration as the v1.0 deployment relies on a fixed local SQLite file.
 
 ### Decision
 
@@ -803,7 +808,7 @@ If CLI complexity grows significantly.
 
 ### Status
 
-Accepted
+Superseded by [ADR-026](#adr-026-containerization-docker-with-docker-compose)
 
 ### Context
 
@@ -895,7 +900,8 @@ Adopt a **layered testing strategy** strictly aligned with the system architectu
 
 - **API:** `FastAPI TestClient` with dependency overrides (injecting Application Layer Fakes/Mocks)
 - **CLI:** Subprocess execution or `CliRunner` with dependency overrides
-- **Validation:** Input parsing, HTTP status codes, JSON response structure, and CLI exit codes
+- **Web:** `FastAPI TestClient` with dependency overrides, asserting on the rendered HTML (content and error messages)
+- **Validation:** Input parsing, HTTP status codes, JSON response structure, rendered HTML, and CLI exit codes
 
 #### 5. Smoke Tests (CI Gate)
 
@@ -905,7 +911,7 @@ Adopt a **layered testing strategy** strictly aligned with the system architectu
 - **Validates:**
   - CLI entrypoint can be invoked without import or wiring errors (`uv run weather --help`)
   - FastAPI app can be created with complete dependency graph
-  - Root endpoint (`GET /`) responds successfully
+  - Root endpoint (`GET /`) responds successfully (JSON until v0.7.0, then the web dashboard HTML)
   - OpenAPI documentation is accessible (`/docs`, `/openapi.json`)
 
 **Important:** Smoke tests are intentionally minimal and do **NOT** grow with new features. They verify only that the application can start, not that business logic works correctly.
@@ -961,7 +967,7 @@ This ADR should be re-evaluated if the test suite exhibits signs of architectura
 
 ### Status
 
-Accepted
+Accepted (limit amended by [ADR-024](#adr-024-mvp-weather-provider-selection): 55 → 250 requests/minute)
 
 ### Context
 
@@ -1113,7 +1119,7 @@ Infrastructure → Decorators → Application Services → Presentation wiring
 
 ### Status
 
-Accepted
+Accepted. Directory structure extended by [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) (`presentation/web/`).
 
 ### Context
 
@@ -1240,6 +1246,242 @@ This reinforces the testing strategy defined in ADR-020.
 
 ---
 
+## ADR-024: MVP Weather Provider Selection
+
+### Context
+The initial design considered OpenWeatherMap as the primary provider.
+
+However, this introduces:
+- API key requirement
+- Additional setup complexity
+- Friction for local development and testing
+
+### Decision
+For the MVP, the system will use Open-Meteo as the initial weather provider.
+
+### Rationale
+- No API key required
+- Works out-of-the-box after cloning the repository
+- Simpler integration
+- Faster iteration
+
+### Consequences
+- API key management is postponed
+- Default rate limit is increased from 55 calls/min up to 250 calls/min
+- OpenWeatherMap remains a supported future provider
+- The system remains fully extensible for additional providers
+
+### Status
+Accepted
+
+---
+
+## ADR-025: Web Dashboard: Server-Rendered Templates (Jinja2 + HTMX)
+
+### Status
+
+Accepted
+
+### Context
+
+The scope adds a web dashboard (current weather, forecast chart, history table) as a third interface next to the API and the CLI. Options considered:
+
+- **Server-rendered templates (Jinja2 + HTMX):** FastAPI renders HTML; HTMX swaps page fragments without a full reload
+- **Single-page application (React/Vue):** separate frontend consuming the REST API
+- **Streamlit:** separate Python app with its own process and execution model
+
+### Decision
+
+Build the dashboard with **Jinja2 templates served by FastAPI and HTMX** for partial updates, as a new entry point of the presentation layer:
+
+- Location: `presentation/web/` with `routes/`, `templates/` and `static/`, extending the structure of [ADR-023](#adr-023-module-organization--naming-convention)
+- HTML routes are separate from the JSON API routes (`/weather/*`) and call the same application services
+- The dashboard is served at the root URL (`/`), replacing the JSON root endpoint; `/health` and `/docs` keep covering service checks and API discovery, and the smoke test for `/` is updated in the same phase
+- Charts with Chart.js
+- HTMX and Chart.js files are vendored in `static/` with pinned versions (no CDN at runtime)
+- Errors are rendered as HTML messages using the same error mapping as the API ([ADR-004](#adr-004-error-handling-strategy-layered-with-mapping))
+
+### Consequences
+
+**Positive:**
+
+- No changes to domain or application layers: the web is one more adapter
+- Single process, single language toolchain and single Docker image
+- Tested with pytest and FastAPI's `TestClient`, asserting on the returned HTML
+- Works offline and without external services
+
+**Negative:**
+
+- Limited client-side interactivity compared to a SPA
+- New dependency (Jinja2) and a small amount of JavaScript for charts, not covered by Python tests
+- Does not showcase modern frontend tooling
+
+### When to Revisit
+
+If the dashboard needs rich client-side state (live updates, complex filtering) or a separate frontend team.
+
+---
+
+## ADR-026: Containerization: Docker with Docker Compose
+
+### Status
+
+Accepted. Supersedes [ADR-019](#adr-019-containerization-no-docker-initially).
+
+### Context
+
+[ADR-019](#adr-019-containerization-no-docker-initially) postponed Docker to keep the setup simple. The scope now includes running the application in a container, so reviewers can start it with one command and the same environment everywhere.
+
+### Decision
+
+- **Dockerfile:** multi-stage build on the official Python 3.12 slim image, dependencies installed with `uv` from `uv.lock` (no dev dependencies), running as a non-root user
+- **Process:** a single `uvicorn` process per container, because the cache ([ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache)) and the rate limiter ([ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection)) live in process memory. Inside the container it listens on `0.0.0.0`, since the default `127.0.0.1` only accepts connections from the container itself
+- **Docker Compose:** one service, configuration from `.env`, a named volume for the SQLite file so history survives container restarts, and a healthcheck on `/health`
+- **Data directory:** the SQLite file lives at a fixed path ([ADR-016](#adr-016-configuration-management-pydantic-settings)) inside a dedicated data directory, which is the only directory mounted as the volume, so the volume never hides application code
+- **Port:** published only on the host loopback (`127.0.0.1:8000:8000`), so the dashboard and API are reachable at `http://localhost:8000` but not from other machines on the network (there is no authentication). Outbound calls to the weather provider are not affected
+- **CLI:** available inside the container (`docker compose run --rm app weather now London`)
+- **CI:** builds the image on every pull request; the image is not published to a registry
+
+### Consequences
+
+**Positive:**
+
+- Reproducible environment for reviewers and CI
+- One-command start (`docker compose up`)
+- Local execution with `uv` keeps working unchanged
+
+**Negative:**
+
+- Docker becomes an optional prerequisite and adds files to maintain (Dockerfile, compose file, `.dockerignore`)
+- Scaling to several containers requires an external cache and rate limiter (Redis)
+
+### When to Revisit
+
+If deploying to the cloud, running more than one instance, or publishing the image.
+
+---
+
+## ADR-027: Location Disambiguation: Country Filter and Resolved Location
+
+### Status
+
+Accepted. Amends [ADR-005](#adr-005-weather-provider-port-single-port-interface) (port signature).
+
+### Context
+
+A city name alone is often ambiguous, and the geocoding service silently keeps the first match. Checks against the real Open-Meteo geocoding API on 2026-11-28:
+
+- `Atlantis` resolves to Atlantis, Western Cape (South Africa), not to either of the two places with that name in the United States
+- `Pamplona` resolves to Pamplona, Navarre (Spain); there is also a Pamplona in Colombia
+- The response only echoed the requested text, so the caller could not tell which place the data belonged to. Names of three or more characters use prefix matching, so `Lond` resolves to London while the response still said `Lond`
+
+The geocoding API offers two ways to narrow a search ([documentation](https://open-meteo.com/en/docs/geocoding-api), read on 2026-11-28):
+
+- A `countryCode` parameter (ISO-3166-1 alpha-2), documented as the unambiguous country filter
+- A qualifier after a comma in the name (`Atlantis, Maryland`), which accepts country names, 2-letter country codes, first-level administrative areas and their abbreviations. Area abbreviations take precedence over country codes, so `Pamplona, ES` returns no results (`ES` is also the abbreviation of Espírito Santo, Brazil), while `Atlantis, US` works
+- The query language (`language`, English by default) affects matching. In English, Spanish country names return no results (`Pamplona, España`), and Spanish city names can silently resolve to another place (`Londres` to Londres, Argentina; `Lisboa` to Lisboa, Mozambique). In Spanish, both Spanish and most English names match, but not all (`Seville, Andalusia` resolves to the Seville airport), and names and regions come back in Spanish
+
+### Decision
+
+- **Country filter:** the weather provider port accepts an optional ISO-3166-1 alpha-2 country code, `get_current_weather(location, country_code=None)`, sent to the geocoding API as `countryCode`. The API (`country_code` query parameter), the CLI (`--country-code` option) and the web dashboard expose it as optional input wherever a location is requested, validating the two-letter format at the presentation boundary
+- **Region:** no separate parameter. The geocoding API only accepts it as a qualifier in the name, so the location text keeps passing through unchanged (`Atlantis, Maryland`)
+- **Resolved location:** `WeatherData` keeps `location` as requested and adds `resolved_location`, a `ResolvedLocation(name, region, country_code)` value object describing the place that was actually found. `name` is required; `region` (first-level administrative area) and `country_code` are optional, because the geocoding API omits empty fields. `name` is not called `city` because a match is not always a city (villages, districts, airports)
+- **Naming:** for the same reason, the input is called `location` everywhere (the API query parameter, formerly `city`, and the CLI argument), and responses echo it as `location` next to `resolved_location`, the same pair as in the domain. The error code `CITY_NOT_FOUND` becomes `LOCATION_NOT_FOUND`, matching `LocationNotFoundError`
+- **Language:** queries stay in English (the API default), so names and regions in responses are English (`Navarre`)
+- **Ambiguity:** without a country code, the first match is still used. The `LOCATION_NOT_FOUND` message (formerly `CITY_NOT_FOUND`) suggests the `country_code` parameter and English names
+
+### Rationale
+
+- The country code is the only unambiguous filter; the comma qualifier stays available for regions and for English country names
+- A separate region parameter would add no precision: it would only move the comma from the user to the adapter
+- Returning the resolved name, region and country code lets the caller detect a wrong match (`ZA` instead of `US`, `AR` for `Londres`, `London` for `Lond`)
+- Grouping them in a value object keeps the requested text (`location`) and the place found (`resolved_location`) apart, and names them as a pair
+- No query language works for every input, so English is kept for consistency with the rest of the API
+- The country code is stable across languages; country names are not
+- The location text stays opaque to the domain: the domain knows what a country is, which is part of the problem, not a detail of one provider
+
+### Consequences
+
+**Positive:**
+
+- Ambiguous names can be resolved precisely (`Pamplona` with `ES`, `Atlantis, Maryland` with `US`)
+- Responses state where the data comes from
+- All changes are backward compatible: new input is optional and new response fields are additive
+
+**Negative:**
+
+- The port signature changes, so every adapter must accept the country code. Adapters that use the shared geocoding service get the filter for free; how an adapter handles a provider without country filtering (filter the results itself, raise an explicit error, or ignore it and flag it in the response) is decided when such a provider is added
+- The geocoding cache and the future weather cache ([ADR-014](#adr-014-cache-application-decorator-pattern)) must include the country code in their keys
+- The comma qualifier with an ISO code is unreliable and is documented as such
+- Spanish names are not recognized (`España`) or resolve to another place (`Londres`) while queries are in English
+
+### When to Revisit
+
+If users need non-English input or output (a configurable query language), or a way to choose among several matches.
+
+---
+
+## ADR-028: Error Mapping in the Presentation Layer
+
+### Status
+
+Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code).
+
+### Context
+
+ADR-004 maps domain exceptions to error codes in the application layer and leaves only formatting to the presentation layer. Building the first endpoint (`GET /weather/current`) showed three problems:
+
+- The HTTP status is an interface concern, so the API still needs a second table from error code to status: two mappings for one error
+- The use case would catch domain exceptions only to raise them again with a code, adding no logic
+- `EXTERNAL_API_ERROR` covered rate limiting too, so a client could not tell "the provider is down" from "too many requests, wait", which call for different reactions
+
+### Decision
+
+- **Location:** the application layer lets domain exceptions propagate. A single presentation module maps each exception to an error code, shared by the API, the CLI and the web dashboard. Each interface adds only its own rendering: HTTP status and JSON body for the API, message and exit code for the CLI, HTML message for the web dashboard
+- **New code:** `RATE_LIMITED`, for `WeatherProviderRateLimitError`
+- **Fallback:** any exception without a mapping becomes `INTERNAL_ERROR`, and a test checks that every domain exception has an explicit mapping
+- **Messages:** `INVALID_INPUT` names the parameter that failed and what is expected. `LOCATION_NOT_FOUND` may echo the requested location. Provider and internal errors use generic messages; the details go only to the logs
+
+API mapping:
+
+| Source                                                                               | Code                 | HTTP |
+| ------------------------------------------------------------------------------------ | -------------------- | ---- |
+| Request validation (missing, blank or too long `location`, malformed `country_code`) | `INVALID_INPUT`      | 400  |
+| `LocationNotFoundError`                                                              | `LOCATION_NOT_FOUND` | 404  |
+| `WeatherProviderRateLimitError`                                                      | `RATE_LIMITED`       | 503  |
+| `WeatherProviderUnavailableError`                                                    | `EXTERNAL_API_ERROR` | 503  |
+| `WeatherProviderInvalidResponseError`                                                | `EXTERNAL_API_ERROR` | 502  |
+| `WeatherProviderInvalidRequestError`                                                 | `INTERNAL_ERROR`     | 500  |
+| Any other exception                                                                  | `INTERNAL_ERROR`     | 500  |
+
+### Rationale
+
+- One table for all interfaces keeps the error experience consistent, which was the goal of ADR-004
+- The use case stays a thin orchestrator, and its tests do not change
+- Request validation returns 400 instead of FastAPI's 422, so every error response has the same shape
+- Rate limiting returns 503, not 429: the quota belongs to the provider and is shared by every client of the service, so the client receiving the error may not have caused it. The `RATE_LIMITED` code tells it to slow down and retry later
+- No `Retry-After` header: the provider limits per minute, hour and day, and its 429 response does not say which limit was hit
+- `WeatherProviderInvalidRequestError` returns 500, not 502: the service builds the request, so a rejection means a bug or a misconfigured URL on our side, and retrying will not help
+- Timeouts return 503, not 504: the domain exception does not tell a timeout from a 5xx response, and the client reacts the same way to both
+
+### Consequences
+
+**Positive:**
+
+- A single place to read and test how every error reaches the client
+- Clients can tell input errors, missing locations, rate limiting, provider failures and internal errors apart
+
+**Negative:**
+
+- The presentation layer depends on every domain exception, so a new exception needs a new mapping (the test catches a missing one)
+- Unknown routes and disallowed methods keep FastAPI's own `{"detail": ...}` shape, because they are not domain errors
+
+### When to Revisit
+
+When the service limits each client separately (then 429 with `RATE_LIMITED`), when the rate limiter of ADR-021 knows how long to wait (then `Retry-After`), or if the taxonomy outgrows the threshold of ADR-004.
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1249,7 +1491,7 @@ This reinforces the testing strategy defined in ADR-020.
 | **Language**        | Python 3.12+            | Non-decision       |
 | **Package Manager** | `uv`                    | Non-decision       |
 | **Linting**         | `ruff`                  | Non-decision       |
-| **Type Checking**   | mypy (strict mode)      | Non-decision       |
+| **Type Checking**   | mypy                    | Non-decision       |
 | **Web Framework**   | FastAPI                 | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
 | **Validation**      | Pydantic v2             | [ADR-003](#adr-003-data-validation-pydantic-v2) |
 | **Error Handling**  | Layered exceptions      | [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) |
@@ -1262,8 +1504,9 @@ This reinforces the testing strategy defined in ADR-020.
 | **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection) |
 | **Logging**         | Python `logging` module | [ADR-017](#adr-017-logging-standard-library-logging-vs-structlog) |
 | **CLI Framework**   | Click                   | [ADR-018](#adr-018-cli-framework-click-vs-typer) |
+| **Web Dashboard**   | Jinja2 + HTMX, Chart.js | [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) |
 | **Testing**         | pytest ecosystem        | [ADR-020](#adr-020-testing-strategy-layered-testing-approach) |
-| **Container**       | None (v1.0)             | [ADR-019](#adr-019-containerization-no-docker-initially) |
+| **Container**       | Docker + Docker Compose | [ADR-026](#adr-026-containerization-docker-with-docker-compose) |
 
 ---
 
@@ -1275,10 +1518,10 @@ This reinforces the testing strategy defined in ADR-020.
 | Cache Miss Rate        | >10% due to eviction | [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) (eviction strategy) |
 | Write Contention       | >50 writes/second    | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql) (PostgreSQL) |
 | Memory Usage           | >100MB for cache     | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache) (Redis) |
-| Concurrent Instances   | >1                   | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache) (Redis), [ADR-019](#adr-019-containerization-no-docker-initially) (Docker) |
+| Concurrent Instances   | >1                   | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache) (Redis), [ADR-026](#adr-026-containerization-docker-with-docker-compose) (orchestration) |
 | CPU-bound Work         | >50% CPU time        | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) (reconsider async) |
 | Persistent API Failure | >3 failures/minute   | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff) (circuit breaker pattern) |
-| Test Suite Duration    | >25 seconds          | [ADR-020](#adr-020-testing-strategy-layered-testing-pyramid) (optimize tests) |
+| Test Suite Duration    | >25 seconds          | [ADR-020](#adr-020-testing-strategy-layered-testing-approach) (optimize tests) |
 | Dependency Graph Size  | >25 services         | [ADR-022](#adr-022-dependency-injection-strategy-composition-root-manual-di) (consider DI container) |
 | Module Size            | >20 files/module     | [ADR-023](#adr-023-module-organization--naming-convention) (restructure by feature) |
 
@@ -1311,3 +1554,13 @@ This reinforces the testing strategy defined in ADR-020.
 | 2026-04-12 | ADR-021 | Global quota protection                           | Accepted   | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |
 | 2026-04-12 | ADR-022 | Composition root (manual DI)                      | Accepted   | [🔗](#adr-022-dependency-injection-strategy-composition-root-manual-di) |
 | 2026-04-12 | ADR-023 | Layer-first module organization                   | Accepted   | [🔗](#adr-023-module-organization--naming-convention) |
+| 2026-04-19 | ADR-024 | Open-Meteo (no API key) as MVP weather provider   | Accepted   | [🔗](#adr-024-mvp-weather-provider-selection) |
+| 2026-11-09 | ADR-025 | Jinja2 + HTMX web dashboard                       | Accepted   | [🔗](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) |
+| 2026-11-09 | ADR-026 | Docker + Docker Compose                           | Accepted   | [🔗](#adr-026-containerization-docker-with-docker-compose) |
+| 2026-11-09 | ADR-019 | No Docker Initially                               | Superseded | [🔗](#adr-019-containerization-no-docker-initially) |
+| 2026-11-09 | ADR-023 | Layer-first module organization                   | Extended   | [🔗](#adr-023-module-organization--naming-convention) |
+| 2026-11-28 | ADR-027 | Country code filter + resolved location           | Accepted   | [🔗](#adr-027-location-disambiguation-country-filter-and-resolved-location) |
+| 2026-11-28 | ADR-005 | Single provider port                              | Amended    | [🔗](#adr-005-weather-provider-port-single-port-interface) |
+| 2026-11-28 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
+| 2026-11-29 | ADR-028 | Error mapping in the presentation layer           | Accepted   | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
+| 2026-11-29 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |

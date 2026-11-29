@@ -1,6 +1,6 @@
 [project]
 name = "weather-analytics-dashboard"
-version = "0.1.0"
+version = "0.2.0"
 authors = [{ name = "lridalc", email = "lridalc1m@gmail.com" }]
 description = "Weather Analytics Dashboard with REST API and CLI"
 readme = "README.md"
@@ -60,6 +60,7 @@ extend-select = [
     "C4",  # flake8-comprehensions
     "SIM", # flake8-simplify
     "RET", # flake8-return
+    "G",   # flake8-logging-format (lazy %s logging, no f-strings)
 ]
 
 [tool.pytest.ini_options]
@@ -84,9 +85,12 @@ ignore_missing_imports = false
 strict_optional = true
 warn_return_any = true
 warn_unused_configs = true
+# Off by default: catches a name used after a branch that may not have set it.
+enable_error_code = ["possibly-undefined"]
 
 [tool.coverage.run]
 source = ["src"]
+patch = ["subprocess"]
 omit = ["tests/*", "*/__pycache__/*"]
 
 [tool.coverage.report]

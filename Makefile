@@ -1,4 +1,6 @@
-.PHONY: help all install install-dev dev run cli test test-smoke test-bootstrap test-unit test-integration test-cov lint format format-check type-check pre-commit pre-commit-force pre-commit-all pre-commit-run pre-commit-update pre-commit-uninstall check clean version release release-push
+.PHONY: help all install install-dev dev run cli test test-smoke test-bootstrap test-unit test-integration test-cov lint format format-check type-check pre-commit pre-commit-force pre-commit-all pre-commit-run pre-commit-update pre-commit-uninstall check clean version release ci
+
+.DEFAULT_GOAL := help
 
 # ============================================================================
 # VARIABLES
@@ -12,14 +14,11 @@ YELLOW := \033[1;33m
 NC := \033[0m # No Color
 
 # ============================================================================
-# DEFAULT
-# ============================================================================
-
-all: install-dev
-
-# ============================================================================
 # INSTALLING
 # ============================================================================
+
+# Install everything necessary for development (install-dev + pre-commit)
+all: install-dev pre-commit
 
 # Install dependencies in the virtual environment
 install:
@@ -55,6 +54,11 @@ cli:
 # TESTING
 # ============================================================================
 
+# Run all tests with verbose output
+test:
+	@echo "$(YELLOW)🧪 Running all tests...$(NC)"
+	$(PYTEST) -v
+
 # Run smoke tests with verbose output
 test-smoke:
 	@echo "$(YELLOW)🧪 Running smoke tests...$(NC)"
@@ -75,12 +79,7 @@ test-integration:
 	@echo "$(YELLOW)🧪 Running integration tests...$(NC)"
 	$(PYTEST) tests/integration --ignore=tests/integration/bootstrap -v
 
-# Run all tests with verbose output
-test:
-	@echo "$(YELLOW)🧪 Running all tests...$(NC)"
-	$(PYTEST) -v
-
-# Run tests with coverage report
+# Run tests with coverage report with verbose output
 test-cov:
 	@echo "$(YELLOW)🧪 Running tests with coverage...$(NC)"
 	$(PYTEST) --cov=weather_analytics_dashboard --cov-report=html --cov-report=term-missing -v
@@ -101,6 +100,13 @@ format:
 	@echo "$(YELLOW)✨ Formatting code...$(NC)"
 	$(UV_RUN) ruff format .
 	@echo "$(GREEN)✅ Code formatted!$(NC)"
+
+# Run ruff formatter in diff mode to show formatting differences without applying changes
+format-diff:
+	@echo "$(YELLOW)📝 Showing formatting differences...$(NC)"
+	@$(UV_RUN) ruff format . --diff
+	@echo "$(YELLOW)---$(NC)"
+	@echo "$(YELLOW)💡 Run 'make format' to apply these changes$(NC)"
 
 # Run ruff formatter in check mode to verify formatting without making changes
 format-check:
@@ -202,44 +208,144 @@ VERSION ?=
 version:
 	@echo "$(YELLOW)Current version:$(NC) $(GREEN)$$(grep '^version = ' pyproject.toml | cut -d'"' -f2)$(NC)"
 
-# Prepare release (reminder + optional auto-tag)
+# Complete release (reminder + prepare + auto-tag + push + sync + cleanup)
 release:
 	@echo "$(YELLOW)📦 Preparing release...$(NC)"
 	@echo ""
-	@echo "$(GREEN)📋 Release Checklist:$(NC)"
-	@echo "  [ ] 1. Update version in pyproject.toml"
-	@echo "  [ ] 2. Move [Unreleased] to [vX.Y.Z] in CHANGELOG.md"
-	@echo "  [ ] 3. Add date to new version (YYYY-MM-DD)"
-	@echo "  [ ] 4. Update roadmap in README.md"
-	@echo "  [ ] 5. Run final checks: make check"
+	@# Show steps always (with or without VERSION)
+	@echo "$(GREEN)📋 What 'make release VERSION=X.Y.Z' will do:$(NC)"
+	@echo "  1. Check if already on a release branch"
+	@echo "     - If YES: commit pending changes and proceed to merge"
+	@echo "     - If NO: verify clean working tree and develop branch, then create release branch"
+	@echo "  2. Show checklist for manual steps (update CHANGELOG, pyproject.toml, README, etc.)"
+	@echo "  3. Wait for user confirmation [y/N]"
+	@echo "  4. Commit changes in release branch"
+	@echo "  5. Merge release branch to main"
+	@echo "  6. Create and push tag vX.Y.Z"
+	@echo "  7. Merge main back to develop"
+	@echo "  8. Delete release branch locally"
+	@echo "  9. Push everything to remote"
 	@echo ""
 	@echo "$(YELLOW)Current version:$(NC) $(GREEN)$$(grep '^version = ' pyproject.toml | cut -d'"' -f2)$(NC)"
 	@echo ""
 	@echo "$(YELLOW)Usage:$(NC)"
-	@echo "  make release VERSION=0.2.0    # Auto-commit and tag after manual steps"
-	@echo "  make release                   # Show this checklist only"
+	@echo "  make release VERSION=0.2.0    	# Execute release process"
+	@echo "  make release                   # Show this info and steps"
 	@echo ""
-	@if [ -n "$(VERSION)" ]; then \
-		read -p "Have you completed steps 1-5 above? [y/N]: " confirm; \
-		if [ "$$confirm" = "y" ] || [ "$$confirm" = "Y" ]; then \
-			echo "$(YELLOW)📦 Creating commit and tag for v$(VERSION)...$(NC)"; \
-			git add pyproject.toml CHANGELOG.md README.md; \
-			git commit -m "chore(release): prepare v$(VERSION)" || echo "No changes to commit"; \
-			git tag -a "v$(VERSION)" -m "feat: release v$(VERSION)"; \
-			echo "$(GREEN)✅ Release v$(VERSION) prepared locally!$(NC)"; \
-			echo ""; \
-			echo "$(YELLOW)🚀 Next steps:$(NC)"; \
-			echo "  make release-push"; \
-		else \
-			echo "$(RED)❌ Release cancelled. Complete checklist first.$(NC)"; \
-		fi \
+	@# Check if VERSION is provided
+	@if [ -z "$(VERSION)" ]; then \
+		echo "$(YELLOW)💡 Tip: Run 'make release' without VERSION to see this anytime$(NC)"; \
+		echo "$(RED)❌ No version provided. Nothing to execute.$(NC)"; \
+		exit 0; \
 	fi
-
-# Push release to remote
-release-push:
+	@# Check if tag already exists
+	@if git rev-parse "v$(VERSION)" > /dev/null 2>&1; then \
+		echo "$(RED)❌ Tag v$(VERSION) already exists$(NC)"; \
+		exit 1; \
+	fi
+	@# Get current branch and handle logic
+	@current_branch=$$(git branch --show-current); \
+	if [ "$$current_branch" = "develop" ]; then \
+		if [ -n "$$(git status --porcelain)" ]; then \
+			echo "$(RED)❌ Working tree has uncommitted changes. Commit or stash first.$(NC)"; \
+			exit 1; \
+		fi; \
+		echo "$(YELLOW)📦 Creating release branch release/v$(VERSION)...$(NC)"; \
+		git checkout -b release/v$(VERSION); \
+		echo ""; \
+		echo "$(GREEN)📋 Release Checklist:$(NC)"; \
+		echo "  [ ] 1. Update version to $(VERSION) in pyproject.toml"; \
+		echo "  [ ] 2. Move [Unreleased] to [v$(VERSION)] in CHANGELOG.md"; \
+		echo "  [ ] 3. Add date to new version (YYYY-MM-DD)"; \
+		echo "  [ ] 4. Update roadmap in README.md"; \
+		echo "  [ ] 5. Run final checks: make check"; \
+		echo ""; \
+		echo "$(YELLOW)💡 Make the changes above, then run: make release VERSION=$(VERSION)$(NC)"; \
+		echo "$(YELLOW)   (You are now on branch release/v$(VERSION))$(NC)"; \
+		exit 0; \
+	elif echo "$$current_branch" | grep -q "^release/"; then \
+		echo "$(YELLOW)📌 Already on release branch: $$current_branch$(NC)"; \
+		echo ""; \
+		echo "$(GREEN)📋 Release Checklist:$(NC)"; \
+		echo "  [ ] 1. Version updated to $(VERSION) in pyproject.toml?"; \
+		echo "  [ ] 2. [Unreleased] moved to [v$(VERSION)] in CHANGELOG.md?"; \
+		echo "  [ ] 3. Date added to new version (YYYY-MM-DD)?"; \
+		echo "  [ ] 4. Roadmap updated in README.md?"; \
+		echo "  [ ] 5. Final checks passed: make check?"; \
+		echo ""; \
+		read -p "Have you completed all steps above? [y/N]: " confirm; \
+		if [ "$$confirm" != "y" ] && [ "$$confirm" != "Y" ]; then \
+			echo "$(RED)❌ Release cancelled. Complete checklist first.$(NC)"; \
+			exit 1; \
+		fi; \
+		if [ -n "$$(git status --porcelain)" ]; then \
+			echo "$(YELLOW)💾 Committing pending changes...$(NC)"; \
+			git add .; \
+			git commit -m "chore(release): prepare v$(VERSION)"; \
+			echo "$(GREEN)✅ Changes committed$(NC)"; \
+		else \
+			echo "$(YELLOW)⚠️  No changes detected. Assuming already committed.$(NC)"; \
+			read -p "Continue anyway? [y/N]: " continue_anyway; \
+			if [ "$$continue_anyway" != "y" ] && [ "$$continue_anyway" != "Y" ]; then \
+				echo "$(RED)❌ Release cancelled.$(NC)"; \
+				exit 1; \
+			fi; \
+		fi; \
+	else \
+		echo "$(RED)❌ You must be on 'develop' or a 'release/*' branch. Current: $$current_branch$(NC)"; \
+		exit 1; \
+	fi
+	@# Continue with merge and tag process (only reached if already on release branch)
+	@echo "$(YELLOW)🔀 Merging release/v$(VERSION) to main...$(NC)"
+	git switch main
+	SKIP=no-commit-to-branch git merge --no-ff release/v$(VERSION) -m "chore(release): merge release/v$(VERSION) into main for v$(VERSION)"
+	@echo "$(YELLOW)🏷️  Creating tag v$(VERSION)...$(NC)"
+	@if [ -n "$$CI" ]; then \
+		git tag -a "v$(VERSION)" -m "feat: release v$(VERSION)"; \
+	else \
+		git tag -a "v$(VERSION)" -m "feat: release v$(VERSION)" -e; \
+	fi
+	@echo "$(YELLOW)🔄 Merging main back to develop...$(NC)"
+	git switch develop
+	git merge --no-ff main -m "chore(release): sync develop with main after v$(VERSION)"
 	@echo "$(YELLOW)🚀 Pushing to remote...$(NC)"
-	git push origin main --tags
-	@echo "$(GREEN)✅ Release published!$(NC)"
+	git push origin main develop --tags
+	@echo "$(YELLOW)🧹 Cleaning up local release branch...$(NC)"
+	git branch -d release/v$(VERSION)
+	@echo ""
+	@echo "$(GREEN)🎉 Release v$(VERSION) completed successfully!$(NC)"
+	@echo ""
+	@echo "$(YELLOW)📌 Summary:$(NC)"
+	@echo "  ✅ main and develop pushed to origin"
+	@echo "  ✅ tag v$(VERSION) created and pushed"
+	@echo "  ✅ release/v$(VERSION) branch deleted locally"
+	@echo "  ✅ Back on develop branch"
+
+
+# ============================================================================
+# CI VALIDATION
+# ============================================================================
+
+# Run complete CI pipeline locally (same as GitHub Actions)
+ci:
+	@echo "$(YELLOW)🔍 Running CI pipeline locally...$(NC)"
+	@echo ""
+	@echo "$(GREEN)📋 Phase 1: Code Quality$(NC)"
+	@$(MAKE) --no-print-directory lint || exit 1
+	@$(MAKE) --no-print-directory format-check || exit 1
+	@$(MAKE) --no-print-directory type-check || exit 1
+	@echo ""
+	@echo "$(GREEN)📋 Phase 2: Smoke & Bootstrap$(NC)"
+	@$(MAKE) --no-print-directory test-smoke || exit 1
+	@$(MAKE) --no-print-directory test-bootstrap || exit 1
+	@echo ""
+	@echo "$(GREEN)📋 Phase 3: Unit Tests$(NC)"
+	@$(MAKE) --no-print-directory test-unit || exit 1
+	@echo ""
+	@echo "$(GREEN)📋 Phase 4: Integration Tests$(NC)"
+	@$(MAKE) --no-print-directory test-integration || exit 1
+	@echo ""
+	@echo "$(GREEN)🎉 All CI checks passed!$(NC)"
 
 # ============================================================================
 # HELP
@@ -249,6 +355,7 @@ help:
 	@echo "$(YELLOW)Available commands:$(NC)"
 	@echo ""
 	@echo "$(GREEN)Installation:$(NC)"
+	@echo "  make all               - Install everything necessary for development"
 	@echo "  make install           - Install production dependencies"
 	@echo "  make install-dev       - Install development dependencies"
 	@echo ""
@@ -284,9 +391,11 @@ help:
 	@echo "  make clean             - Remove cache and temporary files"
 	@echo ""
 	@echo "$(GREEN)Release:$(NC)"
-	@echo "  make release [VERSION=X.Y.Z]	- Prepare a new release"
-	@echo "  make release-push            	- Push release to remote"
+	@echo "  make release [VERSION=X.Y.Z]	- Prepare a new release and push to remote"
 	@echo "  make version                 	- Show current version"
+	@echo ""
+	@echo "$(GREEN)CI:$(NC)"
+	@echo "  make ci                 - Run complete CI pipeline locally"
 	@echo ""
 	@echo "make help				- Show this help message"
 	@echo ""

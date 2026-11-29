@@ -29,6 +29,6 @@ async def health_check() -> HealthResponse:
     response: HealthResponse = HealthResponse(status="healthy")
 
     # Response log
-    logger.debug(f"Health check completed with status: {response.status}")
+    logger.debug("Health check completed with status: %s", response.status)
 
     return response

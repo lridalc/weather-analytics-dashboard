@@ -1,9 +1,11 @@
 """Pytest configuration and shared fixtures."""
 
-import subprocess
-from pathlib import Path
+import logging
+from typing import cast
 
 import pytest
+from click import Command
+from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 
@@ -23,32 +25,43 @@ def client(app):
 
 @pytest.fixture
 def cli_runner():
-    """Run CLI commands and return subprocess result."""
+    """
+    Run CLI commands in-process for integration tests.
+
+    Uses Click's CliRunner for fast execution and coverage tracking.
+    Use this for testing CLI behavior and logic.
+    """
+    from weather_analytics_dashboard.presentation.cli.main import cli
+
+    runner = CliRunner()
+
+    def _run(args: list[str]):
+        return runner.invoke(cast(Command, cli), args, catch_exceptions=False)
+
+    return _run
+
+
+@pytest.fixture
+def cli_subprocess():
+    """
+    Run CLI as subprocess for smoke tests.
+
+    Tests the actual installed entrypoint script.
+    No coverage tracking, but verifies real-world execution.
+    Use this ONLY for smoke tests.
+    """
+    import subprocess
+    from pathlib import Path
+
     project_root = Path(__file__).parent.parent
 
-    def _run(
-        args: list[str], check: bool = True, timeout: int = 10
-    ) -> subprocess.CompletedProcess | None:
-        """
-        Run CLI command and return the result.
-
-        Args:
-            args: Command arguments
-            check: If True, raises CalledProcessError on failure
-
-        Returns:
-            CompletedProcess: Command result (only when check=False or command succeeds)
-
-        Raises:
-            subprocess.CalledProcessError: If check=True and command fails
-        """
+    def _run(args: list[str], check: bool = True):
         return subprocess.run(
             ["uv", "run", "weather"] + args,
             capture_output=True,
             text=True,
             cwd=project_root,
             check=check,
-            timeout=timeout,
         )
 
     return _run
@@ -63,13 +76,15 @@ def clear_env(request, monkeypatch):
     No need to declare it as a test argument.
     """
     env_vars = [
-        "WEATHER_API_KEY",
+        "WEATHER_API_URL",
+        "GEOCODING_API_URL",
+        "RATE_LIMIT_RPM",
         "CACHE_TTL_WEATHER",
         "CACHE_TTL_GEOCODING",
         "CACHE_MAX_SIZE",
+        "REQUEST_TIMEOUT_SECONDS",
         "RETRY_MAX_ATTEMPTS",
-        "RETRY_WAIT_SECONDS",
-        "RATE_LIMIT_REQUESTS",
+        "RETRY_INITIAL_WAIT_SECONDS",
         "ENVIRONMENT",
         "LOG_LEVEL",
     ]
@@ -88,6 +103,18 @@ def clear_env(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def run_outside_the_repository(tmp_path, monkeypatch):
+    """
+    Run every test in its own temporary directory.
+
+    Settings reads ".env" from the working directory, so a test run from the
+    repository root would read the developer's own file and pass or fail depending
+    on its contents. Tests that need a .env write it here (see isolated_settings).
+    """
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture(autouse=True)
 def reset_settings_cache():
     """
     Reset the get_settings() LRU cache before each test.
@@ -101,6 +128,28 @@ def reset_settings_cache():
     get_settings.cache_clear()
 
     yield
+
+
+@pytest.fixture(autouse=True)
+def restore_root_logger():
+    """
+    Undo the root logger changes made by get_settings() and setup_logging().
+
+    Both may call logging.basicConfig(force=True), which leaves a plain StreamHandler
+    bound to the stream pytest uses to capture this test's output. Once pytest
+    closes that stream, any later record reaching the root logger fails with
+    "I/O operation on closed file". pytest's own handlers are subclasses, so they
+    are left alone.
+    """
+    root_logger = logging.getLogger()
+    level = root_logger.level
+
+    yield
+
+    for handler in root_logger.handlers[:]:
+        if type(handler) is logging.StreamHandler:
+            root_logger.removeHandler(handler)
+    root_logger.setLevel(level)
 
 
 @pytest.fixture
@@ -129,6 +178,6 @@ def settings(request, isolated_settings):
     Provide test settings.
     """
     return isolated_settings(
-        weather_api_key="test-key",
+        rate_limit_rpm=100,
         log_level="DEBUG",
     )

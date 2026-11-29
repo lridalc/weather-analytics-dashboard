@@ -2,8 +2,9 @@
 
 import logging
 import sys
+from functools import lru_cache
+from urllib.parse import urlsplit
 
-from anyio.functools import lru_cache
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,9 +14,10 @@ from .constants import (
     DEFAULT_CACHE_TTL_WEATHER,
     DEFAULT_ENVIRONMENT,
     DEFAULT_LOG_LEVEL,
-    DEFAULT_RATE_LIMIT_REQUESTS,
+    DEFAULT_RATE_LIMIT_RPM,
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
     DEFAULT_RETRY_MAX_ATTEMPTS,
-    DEFAULT_RETRY_WAIT_SECONDS,
     LOG_FORMAT,
     Environment,
     LogLevel,
@@ -36,20 +38,34 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # =========================================================================
-    # API KEY (REQUIRED)
-    # =========================================================================
+    # Weather provider
+    weather_api_url: str = "https://api.open-meteo.com/v1"
 
-    weather_api_key: str = Field(
-        ...,
-        title="Weather API key",
-        description="Weather API key (required)",
+    # Geocoding provider
+    geocoding_api_url: str = "https://geocoding-api.open-meteo.com/v1"
+
+    @field_validator("weather_api_url", "geocoding_api_url")
+    @classmethod
+    def _check_provider_url(cls, url: str) -> str:
+        """Reject a URL httpx cannot call, and drop a trailing slash.
+
+        Checked here so a misconfigured URL fails at startup as a configuration
+        error, instead of on every request as a provider outage.
+        """
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise ValueError("must be an http or https URL with a host")
+        return url.rstrip("/")
+
+    # Rate limiting
+    rate_limit_rpm: int = Field(
+        default=DEFAULT_RATE_LIMIT_RPM,
+        title="Rate limit requests",
+        description="Max requests per minute",
+        ge=1,
     )
 
-    # =========================================================================
-    # CACHING
-    # =========================================================================
-
+    # Caching
     cache_ttl_weather: int = Field(
         default=DEFAULT_CACHE_TTL_WEATHER,
         title="Weather data cache TTL",
@@ -71,9 +87,16 @@ class Settings(BaseSettings):
         ge=1,
     )
 
-    # =========================================================================
-    # RESILIENCY
-    # =========================================================================
+    # Resiliency
+    request_timeout_seconds: int = Field(
+        default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        title="Request timeout seconds",
+        description=(
+            "Timeout in seconds for each phase of an HTTP request (connect, read, "
+            "write, pool), not for the whole request"
+        ),
+        ge=1,
+    )
 
     retry_max_attempts: int = Field(
         default=DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -82,29 +105,17 @@ class Settings(BaseSettings):
         ge=0,
     )
 
-    retry_wait_seconds: int = Field(
-        default=DEFAULT_RETRY_WAIT_SECONDS,
+    retry_initial_wait_seconds: int = Field(
+        default=DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
         title="Retry wait seconds",
-        description="Initial wait time between retries in seconds (exponential backoff,"
-        "0 for no delay)",
+        description=(
+            "Initial wait time between retries in seconds (exponential backoff, 0 for "
+            "no delay)"
+        ),
         ge=0,
     )
 
-    # =========================================================================
-    # RATE LIMITING
-    # =========================================================================
-
-    rate_limit_requests: int = Field(
-        default=DEFAULT_RATE_LIMIT_REQUESTS,
-        title="Rate limit requests",
-        description="Max requests per minute",
-        ge=1,
-    )
-
-    # =========================================================================
-    # OBSERVABILITY
-    # =========================================================================
-
+    # Observability
     environment: Environment = Field(
         default=DEFAULT_ENVIRONMENT,
         title="Environment",
@@ -117,18 +128,6 @@ class Settings(BaseSettings):
         description="Logging verbosity level",
     )
 
-    # =========================================================================
-    # VALIDATORS
-    # =========================================================================
-
-    @field_validator("weather_api_key")
-    @classmethod
-    def validate_api_key(cls, v: str) -> str:
-        """Validate that Weather API key is not empty or whitespace only."""
-        if not v or not v.strip():
-            raise ValueError("WEATHER_API_KEY cannot be empty or whitespace only")
-        return v.strip()
-
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
@@ -138,21 +137,22 @@ def get_settings() -> Settings:
         Settings: Cached application settings.
 
     Raises:
-        ValidationError: If required settings are missing or invalid.
+        ConfigurationError: If required settings are missing or invalid.
     """
-    # Configure minimal logging for fatal configuration errors
-    logging.basicConfig(
-        level=logging.CRITICAL,
-        format=LOG_FORMAT,
-        stream=sys.stderr,
-        force=True,
-    )
-
     logger = logging.getLogger(__name__)
 
     try:
         return Settings()  # type: ignore[call-arg]
     except ValidationError as e:
+        # setup_logging() needs valid settings, so the fatal error gets its own
+        # minimal configuration
+        logging.basicConfig(
+            level=logging.CRITICAL,
+            format=LOG_FORMAT,
+            stream=sys.stderr,
+            force=True,
+        )
+
         # Log the fatal error
         logger.critical("=" * 60)
         logger.critical("❌ FATAL: Configuration validation failed")
@@ -162,10 +162,10 @@ def get_settings() -> Settings:
         for error in e.errors():
             loc = " -> ".join(str(loc).upper() for loc in error["loc"])
             msg = error["msg"]
-            logger.critical(f"  • {loc}: {msg}")
+            logger.critical("  • %s: %s", loc, msg)
 
         logger.critical("=" * 60)
-        logger.critical("💡 Tip: Copy .env.example to .env and add your API key")
+        logger.critical("💡 Tip: Copy .env.example to .env")
         logger.critical("=" * 60)
 
         raise ConfigurationError() from e

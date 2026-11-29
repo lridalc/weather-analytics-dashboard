@@ -2,16 +2,17 @@
 
 ## Project Overview
 
-The Weather Analytics Dashboard is a portfolio project demonstrating proficiency in building a production-ready weather data service. The application provides real-time weather information, forecasts, and query history through both a REST API and a command-line interface.
+The Weather Analytics Dashboard is a portfolio project demonstrating proficiency in building a production-ready weather data service. The application provides real-time weather information, forecasts, and query history through a REST API, a command-line interface and a web dashboard, and it runs in a Docker container.
 
 ## Core Objectives
 
-- Build a reliable weather data service that integrates with OpenWeatherMap.
+- Build a reliable weather data service that integrates with Open-Meteo.
 - Implement efficient data fetching with appropriate caching strategies.
-- Provide both programmatic (API) and interactive (CLI) access to weather information.
+- Provide programmatic (API), interactive (CLI) and visual (web dashboard) access to weather information.
 - Implement efficient caching to reduce external API calls and improve response times.
 - Maintain a local history of weather queries for analytics and audit purposes.
 - Handle transient external API failures gracefully through retry logic.
+- Package the application in a container for reproducible local execution.
 - Showcase clean architecture, testing practices, and professional documentation.
 
 ---
@@ -20,27 +21,45 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 
 ### API Service
 
-| Endpoint            | Method | Description                             | Query Parameters                       |
-| ------------------- | :----: | --------------------------------------- | -------------------------------------- |
-| `/health`           | GET    | Health check                            | None                                   |
-| `/weather/current`  | GET    | Retrieve current temperature for a city | `city` (required)                      |
-| `/weather/forecast` | GET    | Forecast data                           | `city` (required), `days` (default: 5) |
-| `/weather/history`  | GET    | Last 10 queries for a city              | `city` (required)                      |
+| Endpoint            | Method | Description                                 | Query Parameters                                                      |
+| ------------------- | :----: | ------------------------------------------- | --------------------------------------------------------------------- |
+| `/health`           | GET    | Health check                                | None                                                                  |
+| `/weather/current`  | GET    | Retrieve current temperature for a location | `location` (required), `country_code` (optional)                      |
+| `/weather/forecast` | GET    | Forecast data                               | `location` (required), `country_code` (optional), `days` (default: 5) |
+| `/weather/history`  | GET    | Last 10 queries for a location              | `location` (required), `country_code` (optional)                      |
+
+**Location Input:**
+
+- `country_code`: ISO-3166-1 alpha-2 code (e.g., `ES`), the recommended way to pick a country for an ambiguous location name
+- `location` may include a region after a comma (e.g., `Atlantis, Maryland`), passed unchanged to the geocoding API
+- Names are matched in English; without `country_code`, the first match is used
 
 **Response Details:**
 
-- Current: temperature in Celsius
+- Current: temperature in Celsius, plus the name, region and country code of the resolved location
 - Forecast: min, max, avg per day
 - History: timestamps + past results
 - Consistent JSON responses
 
 ### Command Line Interface
 
-| Command                   | Description                                | Arguments/Options            |
-|---------------------------|--------------------------------------------|------------------------------|
-| `weather now <city>`      | Display current weather for specified city | City name (positional)       |
-| `weather forecast <city>` | Display forecast for specified city        | `--days` option (default: 5) |
-| `weather history <city>`  | Display local query history for city       | City name (positional)       |
+| Command                       | Description                                    | Arguments/Options                                     |
+| ----------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
+| `weather now <location>`      | Display current weather for specified location | Location (positional), `--country-code` option        |
+| `weather forecast <location>` | Display forecast for specified location        | `--country-code` option, `--days` option (default: 5) |
+| `weather history <location>`  | Display local query history for location       | Location (positional), `--country-code` option        |
+
+### Web Dashboard
+
+Served by the same application as the API, at the root URL (`/`).
+
+| View      | Description                                     | Inputs                                          |
+| --------- | ----------------------------------------------- | ----------------------------------------------- |
+| Dashboard | Location search and current temperature         | Location, country (optional)                    |
+| Forecast  | Chart with min, max and avg temperature per day | Location, country (optional), days (default: 5) |
+| History   | Table with the last 10 queries for the location | Location, country (optional)                    |
+
+- Errors are shown as human-readable messages, using the same error codes as the API
 
 ### Caching System
 
@@ -61,9 +80,17 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 ### Query History Storage
 
 - Store each successful weather query locally
-- Record includes: city name, timestamp, temperature data, request type
-- Maximum 10 most recent entries per city (FIFO eviction)
+- Record includes: location, timestamp, temperature data, request type
+- Maximum 10 most recent entries per location (FIFO eviction)
 - History persists across application restarts
+
+### Containerization
+
+- Docker image for the application
+- Docker Compose to run it locally with a single command
+- Query history stored in a volume, so it persists across container restarts
+- Configuration through environment variables (same variables as a local run)
+- CI checks that the image builds
 
 ---
 
@@ -85,6 +112,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 ### Usability
 - Simple CLI
 - Clear API errors
+- Web dashboard readable on desktop and mobile screens
 
 ---
 
@@ -104,7 +132,8 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | Code               | Description                              |
 | ------------------ | ---------------------------------------- |
 | INVALID_INPUT      | Bad request parameters                   |
-| CITY_NOT_FOUND     | Geocoding failed — location not resolved |
+| LOCATION_NOT_FOUND | Geocoding failed — location not resolved |
+| RATE_LIMITED       | Provider quota exceeded — retry later    |
 | EXTERNAL_API_ERROR | External API failure after retries       |
 | INTERNAL_ERROR     | Unexpected server-side error             |
 
@@ -112,24 +141,17 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 
 ## Configuration
 
-| Variable              | Description               | Default  |
-| --------------------- | ------------------------- | -------- |
-| `WEATHER_API_KEY`             | Weather API key           | Required |
-| `CACHE_TTL_WEATHER`   | Weather TTL (seconds)     | 300      |
-| `CACHE_TTL_GEOCODING` | Geocoding TTL (seconds)   | 604800   |
-| `CACHE_MAX_SIZE`      | Max cache entries         | 100      |
-| `RETRY_MAX_ATTEMPTS`  | Max retry attempts        | 3        |
-| `RETRY_WAIT_SECONDS`  | Initial backoff (seconds) | 1        |
-| `RATE_LIMIT_REQUESTS` | Max requests per minute   | 55       |
-| `LOG_LEVEL`           | Logging verbosity         | INFO     |
-
----
-
-## Assumptions
-
-- City names are valid English strings
-- External API is mostly available (transient failures handled via retry)
-- Single-process execution
+| Variable                     | Description               | Default |
+| ---------------------------- | ------------------------- | ------- |
+| `RATE_LIMIT_RPM`             | Max requests per minute   | 250     |
+| `CACHE_TTL_WEATHER`          | Weather TTL (seconds)     | 300     |
+| `CACHE_TTL_GEOCODING`        | Geocoding TTL (seconds)   | 604800  |
+| `CACHE_MAX_SIZE`             | Max cache entries         | 100     |
+| `REQUEST_TIMEOUT_SECONDS`    | Request timeout seconds   | 10      |
+| `RETRY_MAX_ATTEMPTS`         | Max retry attempts        | 3       |
+| `RETRY_INITIAL_WAIT_SECONDS` | Initial backoff (seconds) | 1       |
+| `ENVIRONMENT`                | Environment               | dev     |
+| `LOG_LEVEL`                  | Logging verbosity         | INFO    |
 
 ---
 
@@ -142,6 +164,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | Extended API downtime       | Return cached data if available      |
 | Memory growth               | FIFO eviction                        |
 | Geocoding logic duplication | Shared geocoding service             |
+| Interfaces diverging        | API, CLI and web share the use cases |
 
 ---
 
@@ -149,8 +172,10 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 
 - Authentication
 - Multiple temperature units
-- GUI
+- Native desktop or mobile apps
 - Multi-provider support (v1.0)
+- Publishing the Docker image to a registry
+- Cloud deployment and container orchestration
 
 ## Success Criteria
 
@@ -159,16 +184,9 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 3. Cache reduces external API calls by ~60%
 4. Query history persists across restarts
 5. Retry logic handles transient failures transparently
-6. Tests pass
-
-## Project Deliverables
-
-- Source code
-- README
-- ADRs
-- API docs
-- CLI docs
-- Tests
+6. Web dashboard shows current weather, forecast chart and history
+7. Application runs with Docker Compose, keeping history across container restarts
+8. Tests pass
 
 ---
 

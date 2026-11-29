@@ -1,12 +1,6 @@
 """
 Tests for logging configuration.
 
-These tests validate:
-- Root logger configuration
-- Log level behavior
-- Idempotency of setup
-- Real log emission
-
 They avoid fragile assertions tied to exact formatting or environment.
 """
 
@@ -17,12 +11,8 @@ import pytest
 from weather_analytics_dashboard.config import setup_logging
 
 
-class TestLoggingSetup:
-    """Tests for logging setup behavior."""
-
-    # ==================================================================================
-    # ROOT LOGGER CONFIGURATION
-    # ==================================================================================
+class TestLevel:
+    """The configured level is validated, set on the root logger and filters."""
 
     @pytest.mark.no_test_environment
     def test_setup_logging_sets_root_level(self, settings):
@@ -32,10 +22,6 @@ class TestLoggingSetup:
         root_logger = logging.getLogger()
 
         assert root_logger.level == logging.DEBUG
-
-    # ==================================================================================
-    # LOG EMISSION
-    # ==================================================================================
 
     def test_logging_emits_messages_at_expected_level(self, settings, caplog):
         """Logging should respect configured log level."""
@@ -54,9 +40,20 @@ class TestLoggingSetup:
         assert "debug message" not in messages
         assert "warning message" in messages
 
+    def test_invalid_log_level_raises_error(self, settings):
+        """Invalid log level should raise ValueError."""
+        settings.log_level = "INVALID"
+
+        with pytest.raises(ValueError):
+            setup_logging(settings)
+
+
+class TestOutput:
+    """Messages reach stderr, leaving stdout to the program's own output."""
+
     @pytest.mark.no_test_environment
-    def test_logging_outputs_messages(self, settings, capsys):
-        """Logging should produce output to stdout/stderr."""
+    def test_logging_writes_messages_to_stderr_only(self, settings, capsys):
+        """A CLI piping its output must not get log lines mixed into it."""
         setup_logging(settings)
 
         logger = logging.getLogger("test_logger")
@@ -65,11 +62,13 @@ class TestLoggingSetup:
         captured = capsys.readouterr()
 
         # Avoid strict formatting checks → only validate signal
-        assert "test message" in captured.out or "test message" in captured.err
+        assert "test message" in captured.err
+        assert captured.out == ""
 
-    # ==================================================================================
-    # IDEMPOTENCY
-    # ==================================================================================
+
+class TestIdempotency:
+    """Repeated setup adds no handlers and removes none."""
+
     @pytest.mark.no_test_environment
     def test_setup_logging_is_idempotent(self, settings):
         """
@@ -96,14 +95,11 @@ class TestLoggingSetup:
         # Should not remove existing handlers
         assert handlers_after_first >= initial_handlers
 
-    # =========================================================================
-    # THIRD-PARTY LOGGING CONTROL
-    # =========================================================================
 
-    @pytest.mark.parametrize(
-        "logger_name",
-        ["httpx", "httpcore", "urllib3", "uvicorn.access"],
-    )
+class TestThirdPartyLoggers:
+    """Noisy library loggers are raised to WARNING; uvicorn's access log is not."""
+
+    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore", "urllib3"])
     def test_external_loggers_are_silenced(self, settings, logger_name):
         """External noisy libraries should be set to WARNING or higher."""
         setup_logging(settings)
@@ -112,13 +108,11 @@ class TestLoggingSetup:
 
         assert logger.level >= logging.WARNING
 
-    # =========================================================================
-    # ERROR HANDLING
-    # =========================================================================
+    def test_uvicorn_access_log_is_left_to_uvicorn(self, settings, monkeypatch):
+        """Access lines are uvicorn's to show or hide (--no-access-log)."""
+        access_logger = logging.getLogger("uvicorn.access")
+        monkeypatch.setattr(access_logger, "level", logging.INFO)
 
-    def test_invalid_log_level_raises_error(self, settings):
-        """Invalid log level should raise ValueError."""
-        settings.log_level = "INVALID"
+        setup_logging(settings)
 
-        with pytest.raises(ValueError):
-            setup_logging(settings)
+        assert access_logger.level == logging.INFO
