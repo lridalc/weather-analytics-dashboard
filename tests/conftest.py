@@ -76,6 +76,8 @@ def clear_env(request, monkeypatch):
     No need to declare it as a test argument.
     """
     env_vars = [
+        "WEATHER_API_URL",
+        "GEOCODING_API_URL",
         "RATE_LIMIT_RPM",
         "CACHE_TTL_WEATHER",
         "CACHE_TTL_GEOCODING",
@@ -98,6 +100,18 @@ def clear_env(request, monkeypatch):
 
     # Return control to test with clean environment
     yield
+
+
+@pytest.fixture(autouse=True)
+def run_outside_the_repository(tmp_path, monkeypatch):
+    """
+    Run every test in its own temporary directory.
+
+    Settings reads ".env" from the working directory, so a test run from the
+    repository root would read the developer's own file and pass or fail depending
+    on its contents. Tests that need a .env write it here (see isolated_settings).
+    """
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture(autouse=True)

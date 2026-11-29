@@ -169,9 +169,14 @@ def _read_time(current: dict[str, object]) -> datetime:
             'Weather API "current" has no "time" text'
         )
     try:
-        # Open-Meteo sends UTC without an offset: label it, do not convert it.
-        return datetime.fromisoformat(value).replace(tzinfo=UTC)
+        timestamp = datetime.fromisoformat(value)
     except ValueError as error:
         raise WeatherProviderInvalidResponseError(
             f'Weather API "time" is not ISO 8601: {value!r}'
         ) from error
+    # Open-Meteo sends UTC without an offset: label it. An offset, if one ever
+    # comes, is honored by converting instead (astimezone would read a naive time
+    # as local, so the two cases differ).
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(UTC)

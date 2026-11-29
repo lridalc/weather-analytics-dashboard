@@ -1,5 +1,7 @@
 """Unit tests for application settings configuration."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -306,6 +308,41 @@ class TestLogLevel:
         assert any("log_level" in e["loc"] for e in errors)
 
 
+class TestProviderUrls:
+    """Provider URLs are checked at startup, not on the first request."""
+
+    @pytest.mark.parametrize("variable", ["WEATHER_API_URL", "GEOCODING_API_URL"])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "api.open-meteo.com/v1",
+            "ftp://api.open-meteo.com/v1",
+            "not a url",
+            "https://",
+        ],
+        ids=["no_scheme", "other_scheme", "not_a_url", "no_host"],
+    )
+    def test_rejects_a_url_that_is_not_http_or_https_with_a_host(
+        self, monkeypatch, variable, url
+    ):
+        monkeypatch.setenv(variable, url)
+
+        with pytest.raises(ValidationError) as exc_info:
+            Settings()
+
+        assert exc_info.value.errors()[0]["loc"] == (variable.lower(),)
+
+    @pytest.mark.parametrize("variable", ["WEATHER_API_URL", "GEOCODING_API_URL"])
+    def test_accepts_a_local_http_url_and_drops_its_trailing_slash(
+        self, monkeypatch, variable
+    ):
+        monkeypatch.setenv(variable, "http://localhost:8080/v1/")
+
+        settings = Settings()
+
+        assert getattr(settings, variable.lower()) == "http://localhost:8080/v1"
+
+
 class TestUnknownVariables:
     """Unknown environment variables are ignored."""
 
@@ -336,3 +373,12 @@ class TestSerialization:
         assert data["rate_limit_rpm"] == 20
         assert "cache_ttl_weather" in data
         assert data["cache_ttl_weather"] == 999
+
+
+class TestIsolationFromTheLocalEnvFile:
+    """No test reads the developer's own .env from the repository root."""
+
+    def test_tests_run_outside_the_repository_root(self):
+        # Settings reads ".env" from the working directory: outside the repo, a
+        # local .env cannot change what a test sees.
+        assert not (Path.cwd() / "pyproject.toml").exists()

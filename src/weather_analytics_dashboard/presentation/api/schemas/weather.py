@@ -26,7 +26,8 @@ class CurrentWeatherResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     location: str = Field(
-        description="Location as requested, unchanged.", examples=["Atlantis"]
+        description="Location as requested, without surrounding spaces.",
+        examples=["Atlantis"],
     )
     resolved_location: ResolvedLocationResponse
     temperature: float = Field(description="Temperature in Celsius.", examples=[17.6])

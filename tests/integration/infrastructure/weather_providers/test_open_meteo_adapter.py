@@ -6,7 +6,7 @@ Geocoding is replaced by a fake: GeocodingService has its own tests.
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -157,6 +157,19 @@ class TestGetCurrentWeather:
         weather = await adapter.get_current_weather("Madrid")
 
         assert weather.timestamp == datetime(2026, 11, 22, 14, 45, tzinfo=UTC)
+
+    async def test_converts_a_timestamp_with_an_offset_to_utc(
+        self, adapter, httpx_mock
+    ):
+        # Open-Meteo sends no offset today; if it ever does, the instant must hold.
+        httpx_mock.add_response(
+            json={"current": {**CURRENT_BLOCK, "time": "2026-11-22T15:45+01:00"}}
+        )
+
+        weather = await adapter.get_current_weather("Madrid")
+
+        assert weather.timestamp == datetime(2026, 11, 22, 14, 45, tzinfo=UTC)
+        assert weather.timestamp.utcoffset() == timedelta(0)
 
     async def test_requests_forecast_for_geocoded_coordinates(
         self, adapter, httpx_mock

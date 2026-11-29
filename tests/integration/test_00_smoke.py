@@ -24,7 +24,10 @@ class TestSmoke:
         assert result.returncode == 0
 
     def test_api_app_creation(self, app):
-        """Verify FastAPI app can be created with full dependency graph."""
+        """Verify the FastAPI app can be created.
+
+        The lifespan, which runs bootstrap(), is covered by test_app_lifespan.py.
+        """
         assert app is not None
         assert app.title == "Weather Analytics Dashboard"
 
