@@ -1,0 +1,45 @@
+"""Input rules shared by every interface (API, CLI and web dashboard).
+
+Each function returns the normalized value or raises ValueError with a message for
+the user. It knows nothing about Pydantic or click: each interface turns the error
+into its own kind of rejection.
+"""
+
+import re
+import unicodedata
+
+from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+
+
+def normalize_location(location: str) -> str:
+    """Return the location without surrounding spaces.
+
+    Control characters are rejected: no place name has them, and a newline or an
+    escape sequence would reach the logs and the terminal as they are.
+
+    Raises:
+        ValueError: If it is blank or longer than MAX_LOCATION_LENGTH once stripped,
+            or if it contains control characters.
+    """
+    stripped = location.strip()
+    if not 1 <= len(stripped) <= MAX_LOCATION_LENGTH:
+        raise ValueError(
+            f"must have 1 to {MAX_LOCATION_LENGTH} characters, "
+            "not counting surrounding spaces"
+        )
+    if any(unicodedata.category(char) == "Cc" for char in stripped):
+        raise ValueError("must not contain control characters")
+    return stripped
+
+
+def normalize_country_code(country_code: str) -> str:
+    """Accept a two-letter code in any case and return it upper case.
+
+    ISO-3166-1 codes are upper case, so every interface hands them on that way.
+
+    Raises:
+        ValueError: If it is not exactly two letters.
+    """
+    if not re.fullmatch(r"[A-Za-z]{2}", country_code):
+        raise ValueError("must be a two-letter ISO-3166-1 code (e.g., ES)")
+    return country_code.upper()
