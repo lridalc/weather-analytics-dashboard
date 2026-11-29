@@ -11,8 +11,8 @@ from weather_analytics_dashboard.presentation.api import dependencies
 
 
 @pytest.fixture
-def create_mock_request():
-    """Fixture that creates a mock FastAPI Request with container in app.state."""
+def request_with_container():
+    """Return mock (request, container, settings), the container in app.state."""
     mock_settings = Mock(spec=Settings, environment="test", log_level="DEBUG")
     mock_container = Mock(spec=Container, settings=mock_settings)
     mock_request = Mock()
@@ -24,19 +24,20 @@ def create_mock_request():
 class TestGetContainer:
     """get_container reads the container from request.app.state."""
 
-    def test_get_container_returns_container_from_state(self, create_mock_request):
+    def test_get_container_returns_container_from_state(self, request_with_container):
         """get_container() should retrieve container from request.app.state."""
-        # Arrange & Act
-        request, container, _ = create_mock_request
+        # Arrange
+        request, container, _ = request_with_container
 
+        # Act
         result = dependencies.get_container(request)
 
         # Assert
         assert result is container
 
-    def test_get_container_returns_same_container(self, create_mock_request):
+    def test_get_container_returns_same_container(self, request_with_container):
         """get_container() should return same container object on multiple calls."""
-        request, container, _ = create_mock_request
+        request, container, _ = request_with_container
 
         result1 = dependencies.get_container(request)
         result2 = dependencies.get_container(request)
@@ -44,9 +45,7 @@ class TestGetContainer:
         assert result1 is container
         assert result1 is result2
 
-    def test_get_container_with_different_requests_returns_different_containers(
-        self, create_mock_request
-    ):
+    def test_get_container_with_different_requests_returns_different_containers(self):
         """Different requests may have different containers (test isolation)."""
         container1 = Mock(spec=Container)
         app1 = Mock()
@@ -81,9 +80,9 @@ class TestGetContainer:
 class TestGetSettings:
     """get_settings reads the settings from the container."""
 
-    def test_get_settings_returns_settings(self, create_mock_request):
+    def test_get_settings_returns_settings(self, request_with_container):
         """Should return settings from container."""
-        request, container, settings = create_mock_request
+        request, container, settings = request_with_container
 
         result = dependencies.get_settings(request)
 
@@ -91,9 +90,9 @@ class TestGetSettings:
         assert result.environment == "test"
         assert result.log_level == "DEBUG"
 
-    def test_get_settings_returns_same_settings(self, create_mock_request):
+    def test_get_settings_returns_same_settings(self, request_with_container):
         """get_settings() should return same settings object on multiple calls."""
-        request, container, settings = create_mock_request
+        request, container, settings = request_with_container
 
         result1 = dependencies.get_settings(request)
         result2 = dependencies.get_settings(request)
