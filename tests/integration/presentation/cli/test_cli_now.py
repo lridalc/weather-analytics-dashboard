@@ -7,8 +7,19 @@ import pytest
 from click.testing import CliRunner
 
 from weather_analytics_dashboard.application import GetCurrentWeatherService
-from weather_analytics_dashboard.domain import ResolvedLocation, WeatherData
-from weather_analytics_dashboard.presentation.cli.main import cli
+from weather_analytics_dashboard.bootstrap import Container
+from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+from weather_analytics_dashboard.domain import (
+    LocationNotFoundError,
+    ResolvedLocation,
+    WeatherData,
+    WeatherProviderInvalidRequestError,
+    WeatherProviderInvalidResponseError,
+    WeatherProviderRateLimitError,
+    WeatherProviderUnavailableError,
+)
+from weather_analytics_dashboard.presentation.cli.main import EXIT_CODES, cli
+from weather_analytics_dashboard.presentation.errors import ErrorCode, error_message_for
 
 
 @pytest.fixture
@@ -27,13 +38,19 @@ def weather_service():
 
 
 @pytest.fixture
-def run_cli(weather_service):
-    """Run the CLI with the weather_service double as its use case."""
+def container(weather_service):
+    """Stand in for the container, holding the weather_service double."""
+    container = create_autospec(Container, instance=True)
+    container.get_current_weather_service = weather_service
+    return container
+
+
+@pytest.fixture
+def run_cli(container):
+    """Run the CLI with the container double instead of the wired one."""
 
     def _run(args):
-        return CliRunner().invoke(
-            cli, args, obj=weather_service, catch_exceptions=False
-        )
+        return CliRunner().invoke(cli, args, obj=container, catch_exceptions=False)
 
     return _run
 
@@ -54,25 +71,228 @@ class TestWeatherNowCommand:
         )
         assert result.stderr == ""
 
+    def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
+        self, run_cli, weather_service
+    ):
+        weather_service.execute.return_value = WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region=None, country_code=None
+            ),
+            temperature=17.6,
+            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+        )
 
-# --- Happy path ---
-# leaves out the region and the country code when the provider does not know them
-# passes location and country code to the service unchanged
-# passes the country code in upper case to the service
-# passes no country code to the service when omitted
+        result = run_cli(["now", "Atlantis"])
 
-# --- Invalid location ---
-# rejects a missing location
-# rejects a blank location with INVALID_INPUT
-# accepts a location of one character
-# rejects a location longer than the maximum with INVALID_INPUT
-# accepts a location of exactly the maximum length
+        assert result.stdout.splitlines()[0] == "Atlantis"
 
-# --- Invalid country code ---
-# rejects a country code that is not two letters with INVALID_INPUT
+    def test_passes_location_and_country_code_to_the_service_unchanged(
+        self, run_cli, weather_service
+    ):
+        run_cli(["now", "Atlantis, Maryland", "--country-code", "US"])
 
-# --- Error mapping ---
-# prints each error's code and message to stderr and exits with its exit code
+        weather_service.execute.assert_awaited_once_with(
+            "Atlantis, Maryland", country_code="US"
+        )
 
-# --- Wired command ---
-# prints the weather found by the wired provider (bootstrap, httpx_mock)
+    def test_passes_country_code_in_upper_case_to_the_service(
+        self, run_cli, weather_service
+    ):
+        run_cli(["now", "Pamplona", "--country-code", "es"])
+
+        weather_service.execute.assert_awaited_once_with("Pamplona", country_code="ES")
+
+    def test_passes_no_country_code_to_the_service_when_omitted(
+        self, run_cli, weather_service
+    ):
+        run_cli(["now", "Atlantis"])
+
+        weather_service.execute.assert_awaited_once_with("Atlantis", country_code=None)
+
+
+class TestInvalidLocation:
+    """Rejection of a missing, blank or too long location."""
+
+    def test_rejects_a_missing_location_and_exits_with_2(
+        self, run_cli, weather_service
+    ):
+        result = run_cli(["now"])
+
+        assert result.exit_code == 2
+        assert "LOCATION" in result.stderr
+        weather_service.execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("location", ["", "   "])
+    def test_rejects_a_blank_location_and_exits_with_2(
+        self, run_cli, weather_service, location
+    ):
+        result = run_cli(["now", location])
+
+        assert result.exit_code == 2
+        assert "LOCATION" in result.stderr
+        weather_service.execute.assert_not_awaited()
+
+    def test_accepts_a_location_of_one_character(self, run_cli, weather_service):
+        result = run_cli(["now", "a"])
+
+        assert result.exit_code == 0
+        weather_service.execute.assert_awaited_once_with("a", country_code=None)
+
+    def test_rejects_a_location_longer_than_the_maximum_and_exits_with_2(
+        self, run_cli, weather_service
+    ):
+        location = "a" * (MAX_LOCATION_LENGTH + 1)
+
+        result = run_cli(["now", location])
+
+        assert result.exit_code == 2
+        assert "LOCATION" in result.stderr
+        weather_service.execute.assert_not_awaited()
+
+    def test_accepts_a_location_of_exactly_the_maximum_length(
+        self, run_cli, weather_service
+    ):
+        location = "a" * MAX_LOCATION_LENGTH
+
+        result = run_cli(["now", location])
+
+        assert result.exit_code == 0
+        weather_service.execute.assert_awaited_once_with(location, country_code=None)
+
+    def test_passes_the_location_without_surrounding_spaces_to_the_service(
+        self, run_cli, weather_service
+    ):
+        run_cli(["now", "  Pamplona  "])
+
+        weather_service.execute.assert_awaited_once_with("Pamplona", country_code=None)
+
+
+class TestInvalidCountryCode:
+    """Rejection of a country code that is not an ISO-3166-1 alpha-2 code."""
+
+    @pytest.mark.parametrize("country_code", ["E", "ESP", "E1"])
+    def test_rejects_a_country_code_that_is_not_two_letters_and_exits_with_2(
+        self, run_cli, weather_service, country_code
+    ):
+        result = run_cli(["now", "Pamplona", "--country-code", country_code])
+
+        assert result.exit_code == 2
+        assert (
+            "Invalid value for '--country-code': "
+            "must be a two-letter ISO-3166-1 code (e.g., ES)"
+        ) in result.stderr
+        weather_service.execute.assert_not_awaited()
+
+
+class TestErrorMapping:
+    """Errors raised by the use case, rendered as a message and an exit code."""
+
+    @pytest.mark.parametrize(
+        ("exc", "exit_code"),
+        [
+            (LocationNotFoundError("Atlantis"), 3),
+            (WeatherProviderRateLimitError(), 4),
+            (WeatherProviderUnavailableError(), 5),
+            (WeatherProviderInvalidResponseError(), 5),
+            (WeatherProviderInvalidRequestError(), 1),
+            (RuntimeError("boom"), 1),
+        ],
+        ids=[
+            "location_not_found",
+            "rate_limit",
+            "unavailable",
+            "invalid_response",
+            "invalid_request",
+            "other",
+        ],
+    )
+    def test_prints_each_error_message_to_stderr_and_exits_with_its_exit_code(
+        self, run_cli, weather_service, exc, exit_code
+    ):
+        weather_service.execute.side_effect = exc
+
+        result = run_cli(["now", "Atlantis"])
+
+        assert result.exit_code == exit_code
+        assert result.stderr == f"Error: {error_message_for(exc)}\n"
+        assert result.stdout == ""
+
+
+class TestContainerClosing:
+    """The container's resources are released after every command."""
+
+    def test_closes_the_container_after_printing_the_weather(self, run_cli, container):
+        run_cli(["now", "Atlantis"])
+
+        container.aclose.assert_awaited_once()
+
+    def test_closes_the_container_also_when_the_service_fails(
+        self, run_cli, container, weather_service
+    ):
+        weather_service.execute.side_effect = WeatherProviderUnavailableError()
+
+        run_cli(["now", "Atlantis"])
+
+        container.aclose.assert_awaited_once()
+
+
+class TestExitCodesCompleteness:
+    """Every error code has an explicit exit code."""
+
+    def test_every_error_code_has_an_exit_code(self):
+        missing = {code for code in ErrorCode if code not in EXIT_CODES}
+
+        assert missing == set()
+
+
+class TestHelp:
+    """The command's help explains its option and its exit codes."""
+
+    def test_explains_the_country_code_option(self, run_cli):
+        result = run_cli(["now", "--help"])
+
+        assert "Two-letter ISO-3166-1 country code" in result.stdout
+
+    def test_lists_every_exit_code_with_its_error_code(self, run_cli):
+        result = run_cli(["now", "--help"])
+
+        assert "0  success" in result.stdout
+        for code, exit_code in EXIT_CODES.items():
+            assert f"{exit_code}  {code}" in result.stdout
+
+
+class TestWiredCommand:
+    """Command through the real container, with only the network mocked."""
+
+    def test_prints_the_weather_found_by_the_wired_provider(
+        self, isolated_settings, httpx_mock
+    ):
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {
+                        "name": "Atlantis",
+                        "latitude": 26.59,
+                        "longitude": -80.05,
+                        "admin1": "Florida",
+                        "country_code": "US",
+                    }
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-29T16:00", "temperature_2m": 20.3}}
+        )
+
+        # No obj: the cli group must build the container itself.
+        result = CliRunner().invoke(
+            cli, ["now", "Atlantis", "--country-code", "us"], catch_exceptions=False
+        )
+
+        assert result.exit_code == 0
+        assert result.stdout == (
+            "Atlantis, Florida, US\nTemperature: 20.3 °C\nTime: 2026-11-29 16:00 UTC\n"
+        )
+        geocoding_request = httpx_mock.get_requests()[0]
+        assert geocoding_request.url.params["countryCode"] == "US"
