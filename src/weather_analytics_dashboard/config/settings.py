@@ -3,8 +3,9 @@
 import logging
 import sys
 from functools import lru_cache
+from urllib.parse import urlsplit
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .constants import (
@@ -42,6 +43,19 @@ class Settings(BaseSettings):
 
     # Geocoding provider
     geocoding_api_url: str = "https://geocoding-api.open-meteo.com/v1"
+
+    @field_validator("weather_api_url", "geocoding_api_url")
+    @classmethod
+    def _check_provider_url(cls, url: str) -> str:
+        """Reject a URL httpx cannot call, and drop a trailing slash.
+
+        Checked here so a misconfigured URL fails at startup as a configuration
+        error, instead of on every request as a provider outage.
+        """
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise ValueError("must be an http or https URL with a host")
+        return url.rstrip("/")
 
     # Rate limiting
     rate_limit_rpm: int = Field(
