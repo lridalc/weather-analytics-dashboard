@@ -46,16 +46,27 @@ class GetCurrentWeatherService:
             LocationNotFoundError: If the location cannot be resolved.
         """
 
-        logger.info("Getting current weather for location: %s", location)
+        logger.info(
+            "Getting current weather for location: %s (country_code=%s)",
+            location,
+            country_code,
+        )
 
         # Delegate to the provider - no business logic here
         weather_data = await self._weather_provider.get_current_weather(
             location, country_code=country_code
         )
 
+        # The resolved place shows which match an ambiguous name got (ADR-027)
+        resolved = weather_data.resolved_location
         logger.info(
-            "Successfully retrieved current weather for %s: %.1fºC",
+            "Successfully retrieved current weather for %s: %s, %.1fºC",
             location,
+            ", ".join(
+                part
+                for part in (resolved.name, resolved.region, resolved.country_code)
+                if part
+            ),
             weather_data.temperature,
         )
 
