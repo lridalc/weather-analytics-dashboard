@@ -120,7 +120,7 @@ def get_settings() -> Settings:
         Settings: Cached application settings.
 
     Raises:
-        ValidationError: If required settings are missing or invalid.
+        ConfigurationError: If required settings are missing or invalid.
     """
     logger = logging.getLogger(__name__)
 
