@@ -17,12 +17,8 @@ from weather_analytics_dashboard.config.constants import (
 )
 
 
-class TestSettings:
-    """Test suite for Pydantic settings configuration."""
-
-    # =========================================================================
-    # ENVIRONMENT VARIABLE OVERRIDE TESTS
-    # =========================================================================
+class TestOverrides:
+    """Values from environment variables and keyword arguments."""
 
     def test_all_settings_can_be_overridden(self, monkeypatch):
         """All settings should be configurable via environment variables."""
@@ -65,9 +61,21 @@ class TestSettings:
         assert settings.environment == "test"
         assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
 
-    # =========================================================================
-    # DEFAULT VALUES TESTS
-    # =========================================================================
+    @pytest.mark.no_test_environment
+    def test_settings_can_be_created_with_kwargs_without_env(self):
+        """Settings should be instantiable via kwargs (bypassing environment)."""
+        settings = Settings(
+            cache_ttl_weather=999,
+            environment="test",
+        )
+
+        assert settings.cache_ttl_weather == 999
+        assert settings.environment == "test"
+        assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
+
+
+class TestDefaults:
+    """Defaults when no optional variable is set."""
 
     @pytest.mark.no_test_environment
     def test_minimal_configuration_loads_with_defaults(
@@ -86,9 +94,9 @@ class TestSettings:
         assert settings.environment == DEFAULT_ENVIRONMENT
         assert settings.log_level == DEFAULT_LOG_LEVEL
 
-    # =========================================================================
-    # TYPE VALIDATION AND COERCION TESTS
-    # =========================================================================
+
+class TestNumericTypes:
+    """Numeric fields coerce strings and reject non-integers."""
 
     def test_string_numeric_values_are_coerced_to_int(self, monkeypatch):
         """Pydantic should coerce string numbers to int."""
@@ -142,9 +150,9 @@ class TestSettings:
         errors = exc_info.value.errors()
         assert any(field_name.lower() in e["loc"] for e in errors)
 
-    # =========================================================================
-    # BOUNDARY VALUE TESTS
-    # =========================================================================
+
+class TestNumericBounds:
+    """Minimum values and rejection of negatives."""
 
     def test_rate_limit_minimum_value_is_one(self, monkeypatch):
         """Rate limit minimum value should be 1."""
@@ -237,9 +245,9 @@ class TestSettings:
         errors = exc_info.value.errors()
         assert any(field_name.lower() in e["loc"] for e in errors)
 
-    # =========================================================================
-    # ENVIRONMENT VALIDATION TESTS
-    # =========================================================================
+
+class TestEnvironment:
+    """Only `dev`, `test` and `prod`, case-sensitive."""
 
     @pytest.mark.parametrize("valid_env", ["dev", "test", "prod"])
     def test_valid_environments_are_accepted(self, valid_env, monkeypatch):
@@ -266,9 +274,9 @@ class TestSettings:
         errors = exc_info.value.errors()
         assert any("environment" in e["loc"] for e in errors)
 
-    # =========================================================================
-    # LOG LEVEL VALIDATION TESTS
-    # =========================================================================
+
+class TestLogLevel:
+    """Only standard Python levels, case-sensitive."""
 
     @pytest.mark.parametrize(
         "valid_level", ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -297,9 +305,9 @@ class TestSettings:
         errors = exc_info.value.errors()
         assert any("log_level" in e["loc"] for e in errors)
 
-    # =========================================================================
-    # EDGE CASE TESTS
-    # =========================================================================
+
+class TestUnknownVariables:
+    """Unknown environment variables are ignored."""
 
     def test_extra_environment_variables_are_ignored(self, monkeypatch):
         """Unknown environment variables should be ignored (extra='ignore')."""
@@ -311,17 +319,9 @@ class TestSettings:
         assert not hasattr(settings, "UNKNOWN_VARIABLE")
         assert not hasattr(settings, "ANOTHER_UNKNOWN")
 
-    @pytest.mark.no_test_environment
-    def test_settings_can_be_created_with_kwargs_without_env(self):
-        """Settings should be instantiable via kwargs (bypassing environment)."""
-        settings = Settings(
-            cache_ttl_weather=999,
-            environment="test",
-        )
 
-        assert settings.cache_ttl_weather == 999
-        assert settings.environment == "test"
-        assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
+class TestSerialization:
+    """Settings serialize to a dict."""
 
     def test_settings_model_dump_returns_dict(self, monkeypatch):
         """Settings should be serializable to dict in Pydantic v2."""
