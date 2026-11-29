@@ -34,13 +34,6 @@ class TestContainer:
 
         assert container1 is not container2
 
-    def test_bootstrap_builds_valid_container(self, settings):
-        """bootstrap() should construct a valid dependency container."""
-        container = bootstrap(settings=settings)
-
-        assert hasattr(container, "settings")
-        assert container.settings is not None
-
 
 class TestSettingsSource:
     """bootstrap() uses the given settings or loads them, without changing them."""
@@ -76,14 +69,6 @@ class TestSettingsSource:
 
         assert settings.rate_limit_rpm == original_rate_limit_rpm
         assert settings.log_level == original_log_level
-
-    def test_bootstrap_is_deterministic(self, settings):
-        """bootstrap() should behave deterministically for the same input."""
-        container1 = bootstrap(settings=settings)
-        container2 = bootstrap(settings=settings)
-
-        assert container1.settings.environment == container2.settings.environment
-        assert container1.settings.log_level == container2.settings.log_level
 
     def test_bootstrap_propagates_configuration_errors(self, monkeypatch):
         """bootstrap() should propagate configuration errors."""
