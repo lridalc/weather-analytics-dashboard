@@ -27,7 +27,7 @@ def setup_logging(settings: Settings) -> None:
         logging.basicConfig(
             level=level,
             format=LOG_FORMAT,
-            stream=sys.stdout,
+            stream=sys.stderr,
             force=True,
         )
 
