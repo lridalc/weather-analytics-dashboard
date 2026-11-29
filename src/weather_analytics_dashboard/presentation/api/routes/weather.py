@@ -1,6 +1,6 @@
 """Weather endpoint routes."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, status
 from pydantic import AfterValidator, Field
@@ -13,7 +13,7 @@ from weather_analytics_dashboard.presentation.validation import (
 )
 
 from ..dependencies import CurrentWeatherServiceDep
-from ..schemas import CurrentWeatherResponse
+from ..schemas import CurrentWeatherResponse, ErrorResponse
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -44,10 +44,38 @@ LocationQuery = Annotated[
 CountryCodeQuery = Annotated[str, AfterValidator(_validate_country_code)]
 
 
+# The errors this route really returns, so /docs shows them (see error_handlers.py).
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_400_BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "Invalid location or country code (INVALID_INPUT).",
+    },
+    status.HTTP_404_NOT_FOUND: {
+        "model": ErrorResponse,
+        "description": "No place matches the location (LOCATION_NOT_FOUND).",
+    },
+    status.HTTP_500_INTERNAL_SERVER_ERROR: {
+        "model": ErrorResponse,
+        "description": "Unexpected error (INTERNAL_ERROR).",
+    },
+    status.HTTP_502_BAD_GATEWAY: {
+        "model": ErrorResponse,
+        "description": "The weather provider answered something unreadable "
+        "(EXTERNAL_API_ERROR).",
+    },
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "model": ErrorResponse,
+        "description": "The weather provider is down (EXTERNAL_API_ERROR) or "
+        "limiting requests (RATE_LIMITED).",
+    },
+}
+
+
 @router.get(
     "/current",
     status_code=status.HTTP_200_OK,
     response_model=CurrentWeatherResponse,
+    responses=_ERROR_RESPONSES,
     summary="Current weather",
     description="Returns the current temperature for a location.",
 )
