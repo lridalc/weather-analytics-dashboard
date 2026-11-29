@@ -84,6 +84,10 @@ class OpenMeteoAdapter:
             raise WeatherProviderUnavailableError(
                 f"Weather API unreachable: {type(error).__name__}"
             ) from error
+        except httpx.DecodingError as error:  # a RequestError, not a TransportError
+            raise WeatherProviderInvalidResponseError(
+                f"Weather API returned an undecodable body: {type(error).__name__}"
+            ) from error
         _raise_for_error_status(response)
         current = _current_block(_decode_json(response))
         return WeatherData(

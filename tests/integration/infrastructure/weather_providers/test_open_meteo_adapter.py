@@ -300,6 +300,15 @@ class TestMalformedResponse:
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
+    async def test_undecodable_body_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        """A body that does not match its Content-Encoding is a malformed response."""
+        httpx_mock.add_response(headers={"Content-Encoding": "gzip"}, content=b"{}")
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
     @pytest.mark.parametrize("payload", [[], "sunny"], ids=["json_list", "json_string"])
     async def test_payload_not_an_object_raises_invalid_response_error(
         self, adapter, httpx_mock, payload
