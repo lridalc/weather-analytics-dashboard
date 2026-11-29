@@ -48,10 +48,10 @@ make dev
 
 # Test endpoints
 curl http://localhost:8000/health
-curl "http://localhost:8000/weather/current?city=London"
+curl "http://localhost:8000/weather/current?location=London"
 
 # CLI usage
-make cli now London
+uv run weather now London
 ```
 
 ---
@@ -107,8 +107,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] Geocoding service (shared infrastructure)
 - [x] Open-Meteo adapter integration
 - [x] `/weather/current` endpoint with error mapping
-- [ ] CLI: `weather now <city>`
-- [ ] Full integration tests
+- [x] CLI: `weather now <location>`
+- [x] Full integration tests
 
 ---
 
@@ -118,7 +118,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [ ] Forecast use case implementation
 - [ ] Open-Meteo adapter extension for forecasts
 - [ ] `/weather/forecast` endpoint with error mapping
-- [ ] CLI: `weather forecast <city> --days N`
+- [ ] CLI: `weather forecast <location> --days N`
 
 ---
 
@@ -126,11 +126,11 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 - [ ] History domain contracts (port + models)
 - [ ] SQLite repository with aiosqlite
-- [ ] FIFO eviction (max 10 entries per city)
+- [ ] FIFO eviction (max 10 entries per location)
 - [ ] History retrieval service
 - [ ] Automatic query persistence on current
 - [ ] `/weather/history` endpoint with error mapping
-- [ ] CLI: `weather history <city>`
+- [ ] CLI: `weather history <location>`
 
 ---
 
@@ -183,11 +183,23 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 ```bash
 weather now Madrid
+weather now Atlantis --country-code US
 weather forecast Paris --days 5
 weather history Tokyo
 ```
 
-Same business logic as API → different interface.
+Same business logic as API → different interface: the same input rules, the same error codes and the same messages.
+
+`weather now` prints the place found, the temperature and the time (UTC) on stdout. Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by `weather now --help`):
+
+| Exit code | Error code           |
+| :-------: | -------------------- |
+| 0         | success              |
+| 1         | `INTERNAL_ERROR`     |
+| 2         | `INVALID_INPUT`      |
+| 3         | `LOCATION_NOT_FOUND` |
+| 4         | `RATE_LIMITED`       |
+| 5         | `EXTERNAL_API_ERROR` |
 
 ---
 
