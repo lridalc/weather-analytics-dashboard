@@ -1,5 +1,7 @@
 """Integration tests for the OpenAPI schema served at /openapi.json and /docs."""
 
+from importlib.metadata import version
+
 import pytest
 
 from weather_analytics_dashboard.presentation.api.app import create_app
@@ -57,3 +59,13 @@ class TestNoValidationErrorSchema:
         names = set(schema["components"]["schemas"])
 
         assert {"HTTPValidationError", "ValidationError"}.isdisjoint(names)
+
+
+class TestInfo:
+    """The schema describes the service as it is now."""
+
+    def test_reports_the_installed_package_version(self, schema):
+        assert schema["info"]["version"] == version("weather-analytics-dashboard")
+
+    def test_describes_more_than_the_health_check(self, schema):
+        assert "health check only" not in schema["info"]["description"]

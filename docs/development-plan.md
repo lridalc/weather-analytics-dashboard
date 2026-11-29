@@ -12,6 +12,8 @@ This document outlines the complete development roadmap including branches, comm
 | 0.4.0   | `/history` endpoint working (all endpoints complete) |
 | 0.5.0   | Retry working                                        |
 | 0.6.0   | Caching working                                      |
+| 0.7.0   | Web dashboard working                                |
+| 0.8.0   | Docker working                                       |
 | 1.0.0   | Project finalized                                    |
 
 ---
@@ -21,7 +23,7 @@ This document outlines the complete development roadmap including branches, comm
 | Branch Prefix | Commit Type | Purpose                                                    |
 | ------------- | ----------- | ---------------------------------------------------------- |
 | `docs/*`      | `docs:`     | Documentation (ADRs, README, architecture, planning)       |
-| `build/*`     | `build:`    | Build tooling (Makefile)                                   |
+| `build/*`     | `build:`    | Build tooling (Makefile, Docker)                           |
 | `ci/*`        | `ci:`       | CI configuration files and scripts (GitHub Actions)        |
 | `chore/*`     | `chore:`    | Settings, maintenance, configuration, dependencies         |
 | `test/*`      | `test:`     | Tests (fixtures, smoke tests, unit, integration)           |
@@ -312,9 +314,13 @@ git merge --no-ff feat/2-weather-current-api -m "feat: merge current weather API
 git merge --no-ff feat/2-weather-current-cli -m "feat: merge CLI command for current weather into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.2.0`
 ```bash
 git commit -m "chore(release): prepare v0.2.0"
+git switch develop
+git merge --no-ff chore/release-v0.2.0 -m "chore(release): merge v0.2.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -426,7 +432,7 @@ git merge --no-ff feat/4-weather-history-domain-contracts -m "feat: merge histor
 | :----: | ---------------------------------------------------------------------- |
 | 1      | `test(infra): add sqlite history repository tests`                     |
 | 2      | `feat(infra): implement sqlite history repository with aiosqlite`      |
-| 3      | `feat(infra): add FIFO eviction (max 10 entries per city)`             |
+| 3      | `feat(infra): add FIFO eviction (max 10 entries per location)`             |
 | 4      | `chore(bootstrap): wire sqlite repository dependencies into container` |
 
 **Merge to develop:**
@@ -554,12 +560,104 @@ git tag -a "v0.6.0" -m "feat: release v0.6.0 - caching working"
 
 ---
 
+## Phase 14: Web Dashboard
+
+### Subphase 14.1 - Dashboard & Current Weather
+
+**Branch:** `feat/7-web-dashboard-current`
+
+| Commit | Message                                                                        |
+| :----: | ------------------------------------------------------------------------------ |
+| 1      | `chore(web): add Jinja2 dependency and vendor HTMX static file`                |
+| 2      | `test(web): add failing tests for dashboard page and update root smoke test`   |
+| 3      | `feat(web): serve dashboard page at / replacing JSON root endpoint`            |
+| 4      | `feat(web): add current weather search with HTMX partial`                      |
+| 5      | `feat(web): render errors as HTML messages using the API error mapping`        |
+
+**Merge to develop:**
+```bash
+git merge --no-ff feat/7-web-dashboard-current -m "feat: merge web dashboard with current weather into develop"
+```
+
+### Subphase 14.2 - Forecast View
+
+**Branch:** `feat/7-web-dashboard-forecast`
+
+| Commit | Message                                                             |
+| :----: | ------------------------------------------------------------------- |
+| 1      | `chore(web): vendor Chart.js static file`                           |
+| 2      | `test(web): add failing tests for forecast view`                    |
+| 3      | `feat(web): add forecast view with Chart.js chart and days input`   |
+
+**Merge to develop:**
+```bash
+git merge --no-ff feat/7-web-dashboard-forecast -m "feat: merge web forecast view into develop"
+```
+
+### Subphase 14.3 - History View
+
+**Branch:** `feat/7-web-dashboard-history`
+
+| Commit | Message                                                   |
+| :----: | --------------------------------------------------------- |
+| 1      | `test(web): add failing tests for history view`           |
+| 2      | `feat(web): add history view with last queries table`     |
+| 3      | `refactor(web): improve layout and responsive styles`     |
+
+**Merge to develop:**
+```bash
+git merge --no-ff feat/7-web-dashboard-history -m "feat: merge web history view into develop"
+```
+
+**Prepare release**
+```bash
+git commit -m "chore(release): prepare v0.7.0"
+```
+
+**Merge to main:**
+```bash
+git merge --no-ff develop -m "chore(release): merge develop into main for v0.7.0"
+git tag -a "v0.7.0" -m "feat: release v0.7.0 - web dashboard working"
+```
+
+---
+
+## Phase 15: Docker
+
+**Branch:** `build/docker`
+
+| Commit | Message                                                                   |
+| :----: | ------------------------------------------------------------------------- |
+| 1      | `build(docker): add .dockerignore and multi-stage Dockerfile with uv`     |
+| 2      | `build(docker): add Docker Compose with data volume and healthcheck`      |
+| 3      | `build(make): add Docker targets to Makefile`                             |
+| 4      | `ci: add Docker image build check`                                        |
+| 5      | `docs(readme): add Docker usage instructions`                             |
+
+**Merge to develop:**
+```bash
+git merge --no-ff build/docker -m "build: merge Docker support into develop"
+```
+
+**Prepare release**
+```bash
+git commit -m "chore(release): prepare v0.8.0"
+```
+
+**Merge to main:**
+```bash
+git merge --no-ff develop -m "chore(release): merge develop into main for v0.8.0"
+git tag -a "v0.8.0" -m "feat: release v0.8.0 - Docker working"
+```
+
+---
+
 ## Final Tag
 
 ```bash
 git switch main
 git merge --no-ff develop -m "chore(release): merge develop into main for v1.0.0"
-git tag -a "v1.0.0" -m "feat: release v1.0.0 - weather analytics dashboard with REST API, CLI, caching and retry"
+git tag -a "v1.0.0" -m "feat: release v1.0.0 - weather analytics dashboard with REST API, CLI, web dashboard, caching, retry and Docker"
 git push origin main
 git push origin v1.0.0
 ```

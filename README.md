@@ -7,7 +7,7 @@
 [![Architecture](https://img.shields.io/badge/architecture-clean%20architecture-blue)](docs/architecture.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A production-style weather data service with intelligent caching, query history, and dual interfaces (REST API + CLI). Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
+A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
 > 🚧 **PROJECT STATUS:** Architecture and documentation completed. Development in progress — vertical slice (/weather/current endpoint) currently being implemented.
@@ -75,6 +75,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | 0.4.0   | History Persistence (`/weather/history`) | -      |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
+| 0.7.0   | Web Dashboard                            | -      |
+| 0.8.0   | Docker Support                           | -      |
 | 1.0.0   | Production Release                       | -      |
 
 ---
@@ -138,7 +140,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 - [ ] HTTP client with exponential backoff (tenacity)
 - [ ] Global rate limiting (quota protection)
-- [ ] Migration of OpenMeteoAtapter to retry-enabled client
+- [ ] Migration of OpenMeteoAdapter to retry-enabled client
 - [ ] Retry only on transient errors (5xx, timeouts)
 
 ---
@@ -153,10 +155,29 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 ---
 
+#### Web Dashboard
+
+- [ ] Dashboard at `/` with current weather search (Jinja2 + HTMX)
+- [ ] Forecast view with chart (Chart.js)
+- [ ] History view with last queries table
+- [ ] Errors shown as HTML messages
+- [ ] Responsive layout (desktop and mobile)
+
+---
+
+#### Docker
+
+- [ ] Multi-stage Dockerfile with `uv`
+- [ ] Docker Compose with data volume and healthcheck
+- [ ] Docker targets in Makefile
+- [ ] Image build check in CI
+
+---
+
 ### 🎯 Final Release (v1.0.0)
 
 - [ ] All endpoints complete
-- [ ] CLI feature parity with API
+- [ ] CLI and web dashboard feature parity with API
 - [ ] Full async execution (no blocking I/O)
 - [ ] Clean Architecture enforced across layers
 - [ ] High test coverage achieved
@@ -203,6 +224,18 @@ Same business logic as API → different interface: the same input rules, the sa
 
 ---
 
+### 📊 Web Dashboard
+
+Served at `http://localhost:8000/` by the same application as the API:
+
+- Current weather search
+- Forecast chart (min, max and avg per day)
+- Query history table
+
+Server-rendered with Jinja2 and HTMX: no separate frontend build.
+
+---
+
 ### ⚡ Smart Caching
 
 Two-layer cache system:
@@ -227,7 +260,7 @@ From a user perspective, both contribute to performance optimization.
 ### 🔁 Resilience
 
 - Automatic retry with exponential backoff on transient external API failures
-- Global rate limiting (55 req/min) to protect the external API quota
+- Global rate limiting (250 req/min by default) to protect the external API quota
 - Graceful degradation when the provider is unavailable
 
 ---
@@ -257,7 +290,7 @@ From a user perspective, both contribute to performance optimization.
 This project follows **Clean Architecture + Ports & Adapters**:
 
 ```
-Presentation (API / CLI)
+Presentation (API / CLI / Web)
         ↓
 Application (Use Cases)
         ↓
@@ -290,8 +323,9 @@ Weather data retrieval is **provider-driven**:
 
 ### Example: Open-Meteo (MVP)
 
-1. Resolve location → coordinates (via shared geocoding service)
+1. Resolve location → coordinates and the place found (via shared geocoding service)
 2. Fetch weather data using coordinates
+3. Return it with the place found, so the caller knows which location it belongs to
 
 This logic is **fully encapsulated inside the provider adapter**, keeping the domain and application layers independent of provider-specific requirements.
 
@@ -303,7 +337,7 @@ This logic is **fully encapsulated inside the provider adapter**, keeping the do
 
 ## 📁 Project Structure
 
-The current structure is the foundational layer. The system will evolve incrementally following the design defined in [ADR-023](docs/decisions.md).
+The current structure is the foundational layer. The system will evolve incrementally following the design defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention).
 
 ```bash
 .
@@ -327,16 +361,26 @@ The current structure is the foundational layer. The system will evolve incremen
 │   │   ├── models.py
 │   │   └── ports.py
 │   ├── infrastructure/                    # External systems (DB, APIs, cache)
+│   │   ├── geocoding/
+│   │   │   └── geocoding_service.py       # Shared geocoding with in-memory cache
+│   │   └── weather_providers/
+│   │       └── open_meteo_adapter.py
 │   ├── presentation/                      # Interfaces (API + CLI)
 │   │   ├── api/
 │   │   │   ├── app.py
 │   │   │   ├── dependencies.py
+│   │   │   ├── error_handlers.py
 │   │   │   ├── routes/
-│   │   │   │   └── health.py
+│   │   │   │   ├── health.py
+│   │   │   │   └── weather.py
 │   │   │   └── schemas/
-│   │   │       └── health.py
-│   │   └── cli/
-│   │       └── main.py
+│   │   │       ├── errors.py
+│   │   │       ├── health.py
+│   │   │       └── weather.py
+│   │   ├── cli/
+│   │   │   └── main.py
+│   │   ├── errors.py                      # Error codes shared by every interface
+│   │   └── validation.py                  # Input rules shared by every interface
 │   ├── bootstrap.py                       # Dependency injection and app initialization
 │   └── main.py                            # Application entry point
 │
@@ -344,13 +388,15 @@ The current structure is the foundational layer. The system will evolve incremen
 │   ├── integration/                       # Integration tests (API, DB)
 │   │   ├── bootstrap/
 │   │   ├── config/
+│   │   ├── infrastructure/                # HTTP mocked with pytest-httpx
 │   │   ├── presentation/
 │   │   │   ├── api/
 │   │   │   └── cli/
 │   │   └── test_00_smoke.py
-│   ├── unit/                              # Unit tests (domain & services)
-│   │   └── config/
-│   │       └── test_settings.py
+│   ├── unit/                              # Unit tests (services, config, shared rules)
+│   │   ├── application/
+│   │   ├── config/
+│   │   └── presentation/
 │   └── conftest.py                        # Pytest fixtures and configuration
 │
 ├── .github/                               # CI/CD workflows, actions, and PR templates
@@ -370,12 +416,19 @@ The current structure is the foundational layer. The system will evolve incremen
 ### ✅ Current Weather
 
 ```http
-GET /weather/current?city=London
+GET /weather/current?location=London&country_code=GB
 ```
+
+`country_code` is optional (ISO-3166-1 alpha-2). Use it for ambiguous names: without it, the first match is used. A region can follow the location after a comma (`location=Atlantis, Maryland&country_code=US`).
 
 ```json
 {
-  "city": "London",
+  "location": "London",
+  "resolved_location": {
+    "name": "London",
+    "region": "England",
+    "country_code": "GB"
+  },
   "temperature": 18.5,
   "timestamp": "2026-04-08T12:00:00Z"
 }
@@ -386,12 +439,12 @@ GET /weather/current?city=London
 ### 📅 Forecast
 
 ```http
-GET /weather/forecast?city=London&days=3
+GET /weather/forecast?location=London&days=3
 ```
 
 ```json
 {
-  "city": "London",
+  "location": "London",
   "forecast": [
     {
       "date": "2026-04-09",
@@ -408,12 +461,12 @@ GET /weather/forecast?city=London&days=3
 ### 🕘 Query History
 
 ```http
-GET /weather/history?city=London
+GET /weather/history?location=London
 ```
 
 ```json
 {
-  "city": "London",
+  "location": "London",
   "history": [
     {
       "timestamp": "2026-04-08T12:00:00Z",
@@ -430,8 +483,8 @@ GET /weather/history?city=London
 ```json
 {
   "error": {
-    "code": "CITY_NOT_FOUND",
-    "message": "Location could not be resolved"
+    "code": "LOCATION_NOT_FOUND",
+    "message": "Location not found: Atlantiz. Try its English name or add a country code (e.g., ES)."
   }
 }
 ```
@@ -463,7 +516,7 @@ make test
 | `REQUEST_TIMEOUT_SECONDS`    | ❌       | 10      |
 | `RETRY_MAX_ATTEMPTS`         | ❌       | 3       |
 | `RETRY_INITIAL_WAIT_SECONDS` | ❌       | 1       |
-| `ENVIRONMENT`                | ❌       | DEV     |
+| `ENVIRONMENT`                | ❌       | dev     |
 | `LOG_LEVEL`                  | ❌       | INFO    |
 
 ---
@@ -483,7 +536,8 @@ make test
 This project uses a `Makefile` to standardize development workflows and ensure consistency across environments.
 
 > [!TIP]  
-> Running `make` without arguments shows all availble commands (equivalent to `make help`).  
+> Running `make` without arguments shows all available commands (equivalent to `make help`).
+
 > 💡 All commands use `uv run` internally, so you don’t need to manually activate a virtual environment.
 
 ---
@@ -609,19 +663,28 @@ Displays all available commands (default).
 
 ## 🚢 Deployment
 
+The application runs as a **single process**: the cache and the rate limiter live in memory, so several workers would each keep their own copy.
+
 ### Local
 
 ```bash
-gunicorn weather_analytics_dashboard.main:app \
-  --workers 4 \
-  --worker-class uvicorn.workers.UvicornWorker
+make run
 ```
 
-### Planned
+### Docker (from v0.8.0)
 
-- Redis cache
-- Docker support
-- Cloud deployment (Railway / Render)
+```bash
+cp .env.example .env
+docker compose up --build
+
+# Dashboard: http://localhost:8000
+# API docs:  http://localhost:8000/docs
+
+# CLI inside the container
+docker compose run --rm app weather now London
+```
+
+The port is published only on `localhost`, and query history is kept in a Docker volume across restarts.
 
 ---
 
@@ -630,7 +693,12 @@ gunicorn weather_analytics_dashboard.main:app \
 - [ ] Metrics endpoint (Prometheus)
 - [ ] Redis cache
 - [ ] PostgreSQL support
-- [ ] Docker
+
+---
+
+## 🌦️ Data Attribution
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), offered under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The location database behind its geocoding API comes from [GeoNames](https://www.geonames.org/), also under CC BY 4.0. The free Open-Meteo API is for non-commercial use (terms checked on 2026-11-29).
 
 ---
 
@@ -657,6 +725,8 @@ This project is intentionally designed to reflect **real-world backend engineeri
 - Provider abstraction without leaking infrastructure details
 - Resilience patterns (retry with exponential backoff)
 - Async-first design
+- Several interfaces (API, CLI, web) over the same use cases
+- Reproducible local execution with Docker
 - Testable, modular components
 
 This project was built to practice designing a production-ready backend system from scratch, focusing on maintainability, scalability, and real-world trade-offs.

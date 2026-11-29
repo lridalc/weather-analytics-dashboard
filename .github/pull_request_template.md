@@ -30,7 +30,7 @@ Relates to #
 - [ ] Domain layer
 - [ ] Application layer
 - [ ] Infrastructure layer
-- [ ] Presentation layer (API / CLI)
+- [ ] Presentation layer (API / CLI / Web)
 - [ ] Dependency Injection (composition root)
 - [ ] Requires ADR update (`docs/decisions.md`)
 
