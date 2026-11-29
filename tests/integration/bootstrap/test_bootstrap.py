@@ -1,13 +1,6 @@
 """
 Integration tests for bootstrap composition root.
 
-These tests validate that the application is correctly wired together:
-
-- Bootstrap acts as the composition root
-- Settings are correctly injected or loaded
-- No mutation of input objects occurs
-- Basic observability (logging) is triggered
-
 We explicitly avoid testing:
 - Logging internals (covered elsewhere)
 - Settings validation (covered elsewhere)
@@ -19,23 +12,38 @@ import pytest
 
 from weather_analytics_dashboard.application import GetCurrentWeatherService
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
+from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
 
 
-class TestBootstrap:
-    """Integration tests for application bootstrap."""
-
-    # =========================================================================
-    # CORE BEHAVIOR
-    # =========================================================================
+class TestContainer:
+    """bootstrap() returns a new Container on each call."""
 
     def test_bootstrap_returns_app_container(self, settings):
         """bootstrap() should return a valid Container."""
         container = bootstrap(settings=settings)
 
         assert isinstance(container, Container)
+
+    def test_bootstrap_returns_new_container_each_call(self, settings):
+        """Each bootstrap call should return a new container instance."""
+        container1 = bootstrap(settings=settings)
+        container2 = bootstrap(settings=settings)
+
+        assert container1 is not container2
+
+    def test_bootstrap_builds_valid_container(self, settings):
+        """bootstrap() should construct a valid dependency container."""
+        container = bootstrap(settings=settings)
+
+        assert hasattr(container, "settings")
+        assert container.settings is not None
+
+
+class TestSettingsSource:
+    """bootstrap() uses the given settings or loads them, without changing them."""
 
     def test_bootstrap_uses_provided_settings(self, settings):
         """bootstrap() should use explicitly provided settings."""
@@ -59,13 +67,6 @@ class TestBootstrap:
 
         assert container.settings.rate_limit_rpm == 1
 
-    def test_bootstrap_returns_new_container_each_call(self, settings):
-        """Each bootstrap call should return a new container instance."""
-        container1 = bootstrap(settings=settings)
-        container2 = bootstrap(settings=settings)
-
-        assert container1 is not container2
-
     def test_bootstrap_does_not_mutate_settings(self, settings):
         """bootstrap() must not modify the provided Settings object."""
         original_rate_limit_rpm = settings.rate_limit_rpm
@@ -84,9 +85,15 @@ class TestBootstrap:
         assert container1.settings.environment == container2.settings.environment
         assert container1.settings.log_level == container2.settings.log_level
 
-    # =========================================================================
-    # LOGGING (INTEGRATION SIGNAL ONLY)
-    # =========================================================================
+    def test_bootstrap_propagates_configuration_errors(self, monkeypatch):
+        """bootstrap() should propagate configuration errors."""
+        monkeypatch.setenv("RATE_LIMIT_RPM", "invalid-value")
+        with pytest.raises(ConfigurationError):
+            bootstrap()
+
+
+class TestStartupLogs:
+    """bootstrap() logs its startup."""
 
     def test_bootstrap_emits_startup_logs(self, settings, caplog):
         """bootstrap() should emit basic startup logs."""
@@ -96,30 +103,6 @@ class TestBootstrap:
 
         assert any("Bootstrapping" in msg for msg in messages)
         assert any("Configuration loaded successfully" in msg for msg in messages)
-
-    # =========================================================================
-    # MINIMAL DEPENDENCY GRAPH
-    # =========================================================================
-
-    def test_bootstrap_builds_valid_container(self, settings):
-        """bootstrap() should construct a valid dependency container."""
-        container = bootstrap(settings=settings)
-
-        assert hasattr(container, "settings")
-        assert container.settings is not None
-
-    # =========================================================================
-    # ERROR PROPAGATION
-    # =========================================================================
-
-    def test_bootstrap_propagates_configuration_errors(self, monkeypatch):
-        """bootstrap() should propagate configuration errors."""
-        monkeypatch.setenv("RATE_LIMIT_RPM", "invalid-value")
-
-        from weather_analytics_dashboard.config import ConfigurationError
-
-        with pytest.raises(ConfigurationError):
-            bootstrap()
 
 
 class TestWiring:
