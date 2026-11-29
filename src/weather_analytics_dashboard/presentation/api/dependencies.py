@@ -30,3 +30,6 @@ def get_current_weather_service(request: Request) -> GetCurrentWeatherService:
 # Type aliases for cleaner FastAPI dependency declarations
 ContainerDep = Annotated[Container, Depends(get_container)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+CurrentWeatherServiceDep = Annotated[
+    GetCurrentWeatherService, Depends(get_current_weather_service)
+]

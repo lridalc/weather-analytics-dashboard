@@ -3,9 +3,11 @@
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
+import pytest
 from fastapi.testclient import TestClient
 
 from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import ResolvedLocation, WeatherData
 from weather_analytics_dashboard.presentation.api.app import create_app
 from weather_analytics_dashboard.presentation.api.dependencies import (
@@ -13,31 +15,37 @@ from weather_analytics_dashboard.presentation.api.dependencies import (
 )
 
 
-# --- Happy path ---
+@pytest.fixture
+def weather_service():
+    """Stand in for the use case, returning the weather of Atlantis (ZA)."""
+    service = create_autospec(GetCurrentWeatherService, instance=True)
+    service.execute.return_value = WeatherData(
+        location="Atlantis",
+        resolved_location=ResolvedLocation(
+            name="Atlantis", region="Western Cape", country_code="ZA"
+        ),
+        temperature=17.6,
+        timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+    )
+    return service
+
+
+@pytest.fixture
+def api_client(weather_service):
+    """Create a client for a fresh app whose use case is the weather_service double."""
+    app = create_app()
+    app.dependency_overrides[get_current_weather_service] = lambda: weather_service
+    return TestClient(app)
+
+
 class TestGetCurrentWeatherEndpoint:
     """Successful current weather request."""
 
     def test_returns_200_with_requested_location_resolved_location_and_temperature(
-        self,
+        self, api_client
     ):
-        # Arrange
-        service = create_autospec(GetCurrentWeatherService, instance=True)
-        service.execute.return_value = WeatherData(
-            location="Atlantis",
-            resolved_location=ResolvedLocation(
-                name="Atlantis", region="Western Cape", country_code="ZA"
-            ),
-            temperature=17.6,
-            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
-        )
-        app = create_app()
-        app.dependency_overrides[get_current_weather_service] = lambda: service
-        client = TestClient(app)
+        response = api_client.get("/weather/current", params={"location": "Atlantis"})
 
-        # Act
-        response = client.get("/weather/current", params={"location": "Atlantis"})
-
-        # Assert
         assert response.status_code == 200
         assert response.json() == {
             "location": "Atlantis",
@@ -50,18 +58,112 @@ class TestGetCurrentWeatherEndpoint:
             "timestamp": "2026-11-28T12:00:00Z",
         }
 
-    # passes location and country_code to the service unchanged
-    # passes country_code in upper case to the service ("es" -> "ES")
-    # passes country_code=None to the service when it is omitted
+    def test_passes_location_and_country_code_to_the_service_unchanged(
+        self, api_client, weather_service
+    ):
+        api_client.get(
+            "/weather/current",
+            params={"location": "Atlantis, Maryland", "country_code": "US"},
+        )
+
+        weather_service.execute.assert_awaited_once_with(
+            "Atlantis, Maryland", country_code="US"
+        )
+
+    def test_passes_country_code_in_upper_case_to_the_service(
+        self, api_client, weather_service
+    ):
+        api_client.get(
+            "/weather/current", params={"location": "Pamplona", "country_code": "es"}
+        )
+
+        weather_service.execute.assert_awaited_once_with("Pamplona", country_code="ES")
+
+    def test_passes_no_country_code_to_the_service_when_omitted(
+        self, api_client, weather_service
+    ):
+        api_client.get("/weather/current", params={"location": "Atlantis"})
+
+        weather_service.execute.assert_awaited_once_with("Atlantis", country_code=None)
 
 
-# --- Invalid location ---
-# rejects a missing location with 400 INVALID_INPUT, naming the parameter
-# rejects a blank location ("", "   ") with 400 INVALID_INPUT
-# rejects a location longer than the maximum with 400 INVALID_INPUT
+class TestInvalidLocation:
+    """Rejection of a missing, blank or too long location."""
 
-# --- Invalid country_code ---
-# rejects a country_code that is not two letters ("E", "ESP", "E1"), 400 INVALID_INPUT
+    def test_rejects_a_missing_location_with_400_invalid_input(
+        self, api_client, weather_service
+    ):
+        response = api_client.get("/weather/current")
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_INPUT"
+        assert "location" in error["message"]
+        weather_service.execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("location", ["", "   "])
+    def test_rejects_a_blank_location_with_400_invalid_input(
+        self, api_client, weather_service, location
+    ):
+        response = api_client.get("/weather/current", params={"location": location})
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_INPUT"
+        assert "location" in error["message"]
+        weather_service.execute.assert_not_awaited()
+
+    def test_accepts_a_location_of_one_character(self, api_client, weather_service):
+        response = api_client.get("/weather/current", params={"location": "a"})
+
+        assert response.status_code == 200
+        weather_service.execute.assert_awaited_once_with("a", country_code=None)
+
+    def test_rejects_a_location_longer_than_the_maximum_with_400_invalid_input(
+        self, api_client, weather_service
+    ):
+        location = "a" * (MAX_LOCATION_LENGTH + 1)
+
+        response = api_client.get("/weather/current", params={"location": location})
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_INPUT"
+        assert "location" in error["message"]
+        weather_service.execute.assert_not_awaited()
+
+    def test_accepts_a_location_of_exactly_the_maximum_length(
+        self, api_client, weather_service
+    ):
+        location = "a" * MAX_LOCATION_LENGTH
+
+        response = api_client.get("/weather/current", params={"location": location})
+
+        assert response.status_code == 200
+        weather_service.execute.assert_awaited_once_with(location, country_code=None)
+
+
+class TestInvalidCountryCode:
+    """Rejection of a country_code that is not an ISO-3166-1 alpha-2 code."""
+
+    @pytest.mark.parametrize("country_code", ["E", "ESP", "E1"])
+    def test_rejects_a_country_code_that_is_not_two_letters_with_400_invalid_input(
+        self, api_client, weather_service, country_code
+    ):
+        response = api_client.get(
+            "/weather/current",
+            params={"location": "Pamplona", "country_code": country_code},
+        )
+
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_INPUT"
+        assert error["message"] == (
+            "Invalid parameter 'country_code': "
+            "must be a two-letter ISO-3166-1 code (e.g., ES)"
+        )
+        weather_service.execute.assert_not_awaited()
+
 
 # --- Domain errors (step 3, one per ADR-028 row) ---
 # LocationNotFoundError -> 404 LOCATION_NOT_FOUND

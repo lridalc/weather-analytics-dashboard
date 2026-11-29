@@ -8,7 +8,10 @@ from fastapi import FastAPI
 
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import Settings
-from weather_analytics_dashboard.presentation.api.routes import health
+from weather_analytics_dashboard.presentation.api.error_handlers import (
+    register_error_handlers,
+)
+from weather_analytics_dashboard.presentation.api.routes import health, weather
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +57,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    register_error_handlers(app)
+
     # Register routes
     app.include_router(health.router)
+    app.include_router(weather.router)
 
     @app.get("/")
     async def root() -> dict:
