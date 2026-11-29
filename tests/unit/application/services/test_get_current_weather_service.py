@@ -1,7 +1,7 @@
 """Unit tests for GetCurrentWeatherService."""
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import create_autospec
 
 import pytest
 
@@ -20,9 +20,7 @@ class TestGetCurrentWeatherService:
     @pytest.fixture
     def mock_weather_provider(self):
         """Create a mock weather provider port."""
-        mock = create_autospec(WeatherProviderPort, instance=True)
-        mock.get_current_weather = AsyncMock()
-        return mock
+        return create_autospec(WeatherProviderPort, instance=True)
 
     async def test_execute_returns_weather_data_for_valid_location(
         self, mock_weather_provider
