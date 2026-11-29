@@ -41,19 +41,22 @@ class TestMainFailFast:
     def test_main_exits_with_code_0_on_valid_config(self, tmp_path, monkeypatch):
         """
         Sanity check:
-        Given a valid environment (an empty one, as there are not required variables),
+        Given a valid environment (no app variables and no .env file, as there are
+        no required variables),
         When main.py is executed,
         Then the import should succeed (exit code 0).
 
         Note: We don't actually start the server in this test, we only verify
         that the module can be imported/executed without configuration errors.
+        The child process inherits the environment cleaned by the fixtures, so
+        coverage can follow it into the subprocess.
         """
+        monkeypatch.chdir(tmp_path)
 
         result = subprocess.run(
             [sys.executable, "-m", "weather_analytics_dashboard.main"],
             capture_output=True,
             text=True,
-            env={},
         )
 
         assert result.returncode == 0
