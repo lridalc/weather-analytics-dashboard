@@ -100,6 +100,13 @@ class TestGetCurrentWeatherEndpoint:
 
         weather_service.execute.assert_awaited_once_with("Atlantis", country_code=None)
 
+    def test_passes_the_location_without_surrounding_spaces_to_the_service(
+        self, api_client, weather_service
+    ):
+        api_client.get("/weather/current", params={"location": "  Pamplona  "})
+
+        weather_service.execute.assert_awaited_once_with("Pamplona", country_code=None)
+
 
 class TestInvalidLocation:
     """Rejection of a missing, blank or too long location."""
