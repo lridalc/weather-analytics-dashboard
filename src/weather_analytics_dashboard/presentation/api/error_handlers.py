@@ -1,0 +1,78 @@
+"""Exception handlers that render API errors as {"error": {"code", "message"}}."""
+
+import logging
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from weather_analytics_dashboard.domain import (
+    LocationNotFoundError,
+    WeatherProviderInvalidRequestError,
+    WeatherProviderInvalidResponseError,
+    WeatherProviderRateLimitError,
+    WeatherProviderUnavailableError,
+)
+from weather_analytics_dashboard.domain.exceptions import DomainError
+from weather_analytics_dashboard.presentation.errors import (
+    ErrorCode,
+    error_code_for,
+    error_message_for,
+)
+
+logger = logging.getLogger(__name__)
+
+# Keyed by exception, not by error code: EXTERNAL_API_ERROR is 503 when the provider
+# is down and 502 when it answers something we cannot read.
+_HTTP_STATUSES: dict[type[Exception], int] = {
+    LocationNotFoundError: status.HTTP_404_NOT_FOUND,
+    WeatherProviderRateLimitError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    WeatherProviderUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    WeatherProviderInvalidResponseError: status.HTTP_502_BAD_GATEWAY,
+    WeatherProviderInvalidRequestError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+}
+
+
+def _error_response(status_code: int, code: ErrorCode, message: str) -> JSONResponse:
+    """Build the error body shared by every API error."""
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"code": code, "message": message}},
+    )
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    """Register the API exception handlers on the application."""
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation_error(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        """Return 400 INVALID_INPUT instead of FastAPI's 422, naming the parameter."""
+        error = exc.errors()[0]
+        parameter = error["loc"][-1]
+        return _error_response(
+            status.HTTP_400_BAD_REQUEST,
+            ErrorCode.INVALID_INPUT,
+            f"Invalid parameter '{parameter}': {error['msg']}",
+        )
+
+    @app.exception_handler(DomainError)
+    async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
+        """Return the status, code and message of a domain exception."""
+        logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
+        return _error_response(
+            _HTTP_STATUSES.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR),
+            error_code_for(exc),
+            error_message_for(exc),
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        """Return 500 INTERNAL_ERROR, keeping the details in the logs only."""
+        logger.exception("Unexpected error while handling the request")
+        return _error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            ErrorCode.INTERNAL_ERROR,
+            error_message_for(exc),
+        )

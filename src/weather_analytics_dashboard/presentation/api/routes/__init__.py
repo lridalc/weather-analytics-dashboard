@@ -1,5 +1,5 @@
 """API routes module."""
 
-from . import health
+from . import health, weather
 
-__all__ = ["health"]
+__all__ = ["health", "weather"]

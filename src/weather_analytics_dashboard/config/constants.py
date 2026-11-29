@@ -25,6 +25,14 @@ DEFAULT_RETRY_MAX_ATTEMPTS = 3
 DEFAULT_RETRY_INITIAL_WAIT_SECONDS = 1
 
 # ======================================================================================
+# INPUT VALIDATION
+# ======================================================================================
+
+# Bounds abusive input; fits the longest real place name with a region (Bangkok's
+# ceremonial name is 188 characters).
+MAX_LOCATION_LENGTH = 256
+
+# ======================================================================================
 # OBSERVABILITY DEFAULTS
 # ======================================================================================
 

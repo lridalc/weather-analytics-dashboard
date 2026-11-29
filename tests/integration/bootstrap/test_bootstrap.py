@@ -17,6 +17,7 @@ We explicitly avoid testing:
 import httpx
 import pytest
 
+from weather_analytics_dashboard.application import GetCurrentWeatherService
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
@@ -129,6 +130,14 @@ class TestWiring:
         container = bootstrap(settings=settings)
 
         assert isinstance(container.weather_provider, OpenMeteoAdapter)
+
+    def test_container_holds_get_current_weather_service(self, settings):
+        """bootstrap() should build the current weather use case."""
+        container = bootstrap(settings=settings)
+
+        assert isinstance(
+            container.get_current_weather_service, GetCurrentWeatherService
+        )
 
     async def test_lookup_goes_through_geocoding_then_weather_urls_from_settings(
         self, isolated_settings, httpx_mock
