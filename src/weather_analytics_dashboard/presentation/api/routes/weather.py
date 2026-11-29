@@ -1,38 +1,45 @@
 """Weather endpoint routes."""
 
-import re
 from typing import Annotated
 
 from fastapi import APIRouter, status
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+from weather_analytics_dashboard.presentation.validation import (
+    normalize_country_code,
+    normalize_location,
+)
 
 from ..dependencies import CurrentWeatherServiceDep
 from ..schemas import CurrentWeatherResponse
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
+
+# A PydanticCustomError keeps the shared message as it is; a plain ValueError would
+# get Pydantic's "Value error, " prefix.
+def _validate_location(location: str) -> str:
+    try:
+        return normalize_location(location)
+    except ValueError as exc:
+        raise PydanticCustomError("location", str(exc)) from exc
+
+
+def _validate_country_code(country_code: str) -> str:
+    try:
+        return normalize_country_code(country_code)
+    except ValueError as exc:
+        raise PydanticCustomError("country_code", str(exc)) from exc
+
+
+# Pydantic cannot see inside the validator, so the limits are stated for /docs only.
 LocationQuery = Annotated[
     str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=MAX_LOCATION_LENGTH
-    ),
+    AfterValidator(_validate_location),
+    Field(json_schema_extra={"minLength": 1, "maxLength": MAX_LOCATION_LENGTH}),
 ]
-
-
-def _validate_country_code(value: str) -> str:
-    """Accept a two-letter code in any case and return it upper case.
-
-    ISO-3166-1 codes are upper case, and the geocoding cache tells "es" from "ES".
-    """
-    if not re.fullmatch(r"[A-Za-z]{2}", value):
-        raise PydanticCustomError(
-            "country_code", "must be a two-letter ISO-3166-1 code (e.g., ES)"
-        )
-    return value.upper()
-
 
 CountryCodeQuery = Annotated[str, AfterValidator(_validate_country_code)]
 

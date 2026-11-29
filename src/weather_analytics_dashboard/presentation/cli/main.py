@@ -1,16 +1,28 @@
+"""Command line interface: the 'weather' command and its subcommands.
+
+Validates the arguments with the rules shared by every interface, runs the use case
+of the container built by bootstrap(), and renders the result on stdout or the error
+on stderr with its exit code. It never touches the infrastructure directly.
+"""
+
 import asyncio
 import logging
-import re
+from typing import NoReturn
 
 import click
 
-from weather_analytics_dashboard.bootstrap import bootstrap
-from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+from weather_analytics_dashboard.bootstrap import Container, bootstrap
+from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.domain import WeatherData
 from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
     error_message_for,
+)
+from weather_analytics_dashboard.presentation.validation import (
+    normalize_country_code,
+    normalize_location,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,27 +44,31 @@ _EXIT_CODES_HELP = "\b\nExit codes:\n  0  success\n" + "".join(
 )
 
 
-def _validate_location(ctx, param, location):
-    stripped = location.strip()
-    if not 1 <= len(stripped) <= MAX_LOCATION_LENGTH:
-        raise click.BadParameter(
-            f"must have 1 to {MAX_LOCATION_LENGTH} characters, "
-            "not counting surrounding spaces"
-        )
-    return stripped
+def _validate_location(
+    ctx: click.Context, param: click.Parameter, location: str
+) -> str:
+    try:
+        return normalize_location(location)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc)) from exc
 
 
-def _validate_country_code(ctx, param, country_code):
+def _validate_country_code(
+    ctx: click.Context, param: click.Parameter, country_code: str | None
+) -> str | None:
     if country_code is None:
         return None
-    if not re.fullmatch(r"[A-Za-z]{2}", country_code):
-        raise click.BadParameter("must be a two-letter ISO-3166-1 code (e.g., ES)")
-    return country_code.upper()
+    try:
+        return normalize_country_code(country_code)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc)) from exc
 
 
 # The HTTP client is bound to the event loop that opened its connections, so the
 # query and the closing must run in the same asyncio.run.
-async def _get_weather(container, location, country_code):
+async def _get_weather(
+    container: Container, location: str, country_code: str | None
+) -> WeatherData:
     try:
         return await container.get_current_weather_service.execute(
             location, country_code=country_code
@@ -61,14 +77,14 @@ async def _get_weather(container, location, country_code):
         await container.aclose()
 
 
-def _fail(exc):
+def _fail(exc: Exception) -> NoReturn:
     click.echo(f"Error: {error_message_for(exc)}", err=True)
     raise click.exceptions.Exit(EXIT_CODES[error_code_for(exc)])
 
 
 @click.group(invoke_without_command=True)
 @click.pass_context
-def cli(ctx):
+def cli(ctx: click.Context) -> None:
     """Weather Analytics Dashboard CLI."""
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
@@ -83,7 +99,7 @@ def cli(ctx):
     help="Two-letter ISO-3166-1 country code to narrow the search (e.g., ES).",
 )
 @click.pass_obj
-def now(container, location, country_code):
+def now(container: Container | None, location: str, country_code: str | None) -> None:
     """Show the current weather for LOCATION."""
     try:
         # Built here, after click has validated the arguments, so a rejected
@@ -93,6 +109,9 @@ def now(container, location, country_code):
         weather = asyncio.run(_get_weather(container, location, country_code))
     except DomainError as exc:
         logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
+        _fail(exc)
+    except ConfigurationError as exc:
+        # get_settings() has already logged what is wrong; a traceback adds nothing.
         _fail(exc)
     except Exception as exc:
         logger.exception("Unexpected error while running the command")

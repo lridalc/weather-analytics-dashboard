@@ -8,6 +8,7 @@ from click.testing import CliRunner
 
 from weather_analytics_dashboard.application import GetCurrentWeatherService
 from weather_analytics_dashboard.bootstrap import Container
+from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     LocationNotFoundError,
@@ -18,8 +19,14 @@ from weather_analytics_dashboard.domain import (
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
+from weather_analytics_dashboard.presentation.cli import main as cli_main
 from weather_analytics_dashboard.presentation.cli.main import EXIT_CODES, cli
 from weather_analytics_dashboard.presentation.errors import ErrorCode, error_message_for
+
+INVALID_LOCATION_MESSAGE = (
+    f"Invalid value for 'LOCATION': must have 1 to {MAX_LOCATION_LENGTH} "
+    "characters, not counting surrounding spaces"
+)
 
 
 @pytest.fixture
@@ -130,7 +137,7 @@ class TestInvalidLocation:
         result = run_cli(["now", location])
 
         assert result.exit_code == 2
-        assert "LOCATION" in result.stderr
+        assert INVALID_LOCATION_MESSAGE in result.stderr
         weather_service.execute.assert_not_awaited()
 
     def test_accepts_a_location_of_one_character(self, run_cli, weather_service):
@@ -147,7 +154,7 @@ class TestInvalidLocation:
         result = run_cli(["now", location])
 
         assert result.exit_code == 2
-        assert "LOCATION" in result.stderr
+        assert INVALID_LOCATION_MESSAGE in result.stderr
         weather_service.execute.assert_not_awaited()
 
     def test_accepts_a_location_of_exactly_the_maximum_length(
@@ -296,3 +303,32 @@ class TestWiredCommand:
         )
         geocoding_request = httpx_mock.get_requests()[0]
         assert geocoding_request.url.params["countryCode"] == "US"
+
+    def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
+        self, isolated_settings, monkeypatch, httpx_mock
+    ):
+        monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
+
+        result = CliRunner().invoke(cli, ["now", "Atlantis"], catch_exceptions=False)
+
+        assert result.exit_code == 1
+        assert "REQUEST_TIMEOUT_SECONDS" in result.stderr
+        assert "Traceback" not in result.stderr
+        assert result.stderr.endswith("Error: An unexpected error occurred.\n")
+        assert httpx_mock.get_requests() == []
+
+    def test_logs_no_traceback_for_a_configuration_error_on_its_own(
+        self, monkeypatch, caplog
+    ):
+        # Without get_settings(), nothing raises the log level to CRITICAL first:
+        # the command itself must keep the traceback out.
+        def failing_bootstrap():
+            raise ConfigurationError("Configuration validation failed")
+
+        monkeypatch.setattr(cli_main, "bootstrap", failing_bootstrap)
+
+        result = CliRunner().invoke(cli, ["now", "Atlantis"], catch_exceptions=False)
+
+        assert result.exit_code == 1
+        assert result.stderr == "Error: An unexpected error occurred.\n"
+        assert [record for record in caplog.records if record.exc_info] == []

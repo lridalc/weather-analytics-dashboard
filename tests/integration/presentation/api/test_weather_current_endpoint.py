@@ -23,6 +23,11 @@ from weather_analytics_dashboard.presentation.api.dependencies import (
 )
 from weather_analytics_dashboard.presentation.errors import error_message_for
 
+INVALID_LOCATION_MESSAGE = (
+    f"Invalid parameter 'location': must have 1 to {MAX_LOCATION_LENGTH} "
+    "characters, not counting surrounding spaces"
+)
+
 
 @pytest.fixture
 def weather_service():
@@ -119,7 +124,7 @@ class TestInvalidLocation:
         assert response.status_code == 400
         error = response.json()["error"]
         assert error["code"] == "INVALID_INPUT"
-        assert "location" in error["message"]
+        assert error["message"] == INVALID_LOCATION_MESSAGE
         weather_service.execute.assert_not_awaited()
 
     def test_accepts_a_location_of_one_character(self, api_client, weather_service):
@@ -138,7 +143,7 @@ class TestInvalidLocation:
         assert response.status_code == 400
         error = response.json()["error"]
         assert error["code"] == "INVALID_INPUT"
-        assert "location" in error["message"]
+        assert error["message"] == INVALID_LOCATION_MESSAGE
         weather_service.execute.assert_not_awaited()
 
     def test_accepts_a_location_of_exactly_the_maximum_length(
