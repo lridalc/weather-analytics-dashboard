@@ -1,5 +1,7 @@
 """Integration tests for settings loading from environment and .env file."""
 
+import logging
+
 import pytest
 from pydantic import ValidationError
 
@@ -127,3 +129,14 @@ RATE_LIMIT_RPM=-20
         captured = capsys.readouterr()
         assert "Configuration validation failed" in captured.err
         assert "RATE_LIMIT_RPM" in captured.err
+
+    def test_get_settings_leaves_root_logger_untouched_when_valid(self):
+        """Valid settings should not reconfigure logging; setup_logging does that."""
+        root_logger = logging.getLogger()
+        handlers = root_logger.handlers[:]
+        level = root_logger.level
+
+        get_settings()
+
+        assert root_logger.handlers == handlers
+        assert root_logger.level == level
