@@ -8,11 +8,20 @@ from fastapi.testclient import TestClient
 
 from weather_analytics_dashboard.application import GetCurrentWeatherService
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
-from weather_analytics_dashboard.domain import ResolvedLocation, WeatherData
+from weather_analytics_dashboard.domain import (
+    LocationNotFoundError,
+    ResolvedLocation,
+    WeatherData,
+    WeatherProviderInvalidRequestError,
+    WeatherProviderInvalidResponseError,
+    WeatherProviderRateLimitError,
+    WeatherProviderUnavailableError,
+)
 from weather_analytics_dashboard.presentation.api.app import create_app
 from weather_analytics_dashboard.presentation.api.dependencies import (
     get_current_weather_service,
 )
+from weather_analytics_dashboard.presentation.errors import error_message_for
 
 
 @pytest.fixture
@@ -165,10 +174,38 @@ class TestInvalidCountryCode:
         weather_service.execute.assert_not_awaited()
 
 
-# --- Domain errors (step 3, one per ADR-028 row) ---
-# LocationNotFoundError -> 404 LOCATION_NOT_FOUND
-# WeatherProviderRateLimitError -> 503 RATE_LIMITED
-# WeatherProviderUnavailableError -> 503 EXTERNAL_API_ERROR
-# WeatherProviderInvalidResponseError -> 502 EXTERNAL_API_ERROR
-# WeatherProviderInvalidRequestError -> 500 INTERNAL_ERROR
-# any other exception -> 500 INTERNAL_ERROR
+class TestErrorMapping:
+    """Errors raised by the use case, rendered as the API error body."""
+
+    @pytest.mark.parametrize(
+        ("exc", "status_code", "code"),
+        [
+            (LocationNotFoundError("Atlantis"), 404, "LOCATION_NOT_FOUND"),
+            (WeatherProviderRateLimitError(), 503, "RATE_LIMITED"),
+            (WeatherProviderUnavailableError(), 503, "EXTERNAL_API_ERROR"),
+            (WeatherProviderInvalidResponseError(), 502, "EXTERNAL_API_ERROR"),
+            (WeatherProviderInvalidRequestError(), 500, "INTERNAL_ERROR"),
+            (RuntimeError("boom"), 500, "INTERNAL_ERROR"),
+        ],
+        ids=[
+            "location_not_found",
+            "rate_limit",
+            "unavailable",
+            "invalid_response",
+            "invalid_request",
+            "other",
+        ],
+    )
+    def test_maps_each_error_to_its_status_code_and_error_body(
+        self, api_client, weather_service, exc, status_code, code
+    ):
+        weather_service.execute.side_effect = exc
+        # A 500 must reach the test as a response, not as the re-raised exception.
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        response = client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert response.status_code == status_code
+        assert response.json() == {
+            "error": {"code": code, "message": error_message_for(exc)}
+        }
