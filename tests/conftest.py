@@ -1,5 +1,6 @@
 """Pytest configuration and shared fixtures."""
 
+import logging
 from typing import cast
 
 import pytest
@@ -113,6 +114,28 @@ def reset_settings_cache():
     get_settings.cache_clear()
 
     yield
+
+
+@pytest.fixture(autouse=True)
+def restore_root_logger():
+    """
+    Undo the root logger changes made by get_settings() and setup_logging().
+
+    Both may call logging.basicConfig(force=True), which leaves a plain StreamHandler
+    bound to the stream pytest uses to capture this test's output. Once pytest
+    closes that stream, any later record reaching the root logger fails with
+    "I/O operation on closed file". pytest's own handlers are subclasses, so they
+    are left alone.
+    """
+    root_logger = logging.getLogger()
+    level = root_logger.level
+
+    yield
+
+    for handler in root_logger.handlers[:]:
+        if type(handler) is logging.StreamHandler:
+            root_logger.removeHandler(handler)
+    root_logger.setLevel(level)
 
 
 @pytest.fixture
