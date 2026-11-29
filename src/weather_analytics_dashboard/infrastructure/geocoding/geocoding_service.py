@@ -107,8 +107,8 @@ class GeocodingService:
                 fails at the network level (timeout, refused connection). There is
                 a single attempt: retries arrive in v0.5.0.
             WeatherProviderInvalidResponseError: If the API answers 1xx or 3xx, or
-                a body without usable coordinates or name (not JSON, unexpected
-                shape), or a region or country code that is not text.
+                a body without usable coordinates or name (undecodable, not JSON,
+                unexpected shape), or a region or country code that is not text.
         """
         name = location.strip()
         key = (name.casefold(), country_code)
@@ -156,6 +156,10 @@ class GeocodingService:
         except httpx.TransportError as error:
             raise WeatherProviderUnavailableError(
                 f"Geocoding API unreachable: {type(error).__name__}"
+            ) from error
+        except httpx.DecodingError as error:  # a RequestError, not a TransportError
+            raise WeatherProviderInvalidResponseError(
+                f"Geocoding API returned an undecodable body: {type(error).__name__}"
             ) from error
 
         _raise_for_error_status(response)

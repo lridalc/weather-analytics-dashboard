@@ -300,6 +300,15 @@ class TestMalformedResponse:
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
+    async def test_undecodable_body_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        """A body that does not match its Content-Encoding is a malformed response."""
+        httpx_mock.add_response(headers={"Content-Encoding": "gzip"}, content=b"{}")
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
     @pytest.mark.parametrize("payload", [[], "sunny"], ids=["json_list", "json_string"])
     async def test_payload_not_an_object_raises_invalid_response_error(
         self, adapter, httpx_mock, payload
@@ -354,6 +363,15 @@ class TestMalformedResponse:
         # (and Infinity) although the JSON standard forbids them.
         body = json.dumps(forecast_response_with_temperature(temperature))
         httpx_mock.add_response(content=body.encode())
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
+    async def test_integer_temperature_beyond_float_range_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        """JSON integers have no size limit; one too large for a float is malformed."""
+        httpx_mock.add_response(json=forecast_response_with_temperature(10**400))
 
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")

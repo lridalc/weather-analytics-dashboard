@@ -84,6 +84,10 @@ class OpenMeteoAdapter:
             raise WeatherProviderUnavailableError(
                 f"Weather API unreachable: {type(error).__name__}"
             ) from error
+        except httpx.DecodingError as error:  # a RequestError, not a TransportError
+            raise WeatherProviderInvalidResponseError(
+                f"Weather API returned an undecodable body: {type(error).__name__}"
+            ) from error
         _raise_for_error_status(response)
         current = _current_block(_decode_json(response))
         return WeatherData(
@@ -144,11 +148,17 @@ def _read_temperature(current: dict[str, object]) -> float:
         raise WeatherProviderInvalidResponseError(
             f'Weather API "current" has no numeric "{_TEMPERATURE_VARIABLE}"'
         )
-    if not math.isfinite(value):
+    try:
+        temperature = float(value)
+    except OverflowError as error:  # JSON integers have no size limit
+        raise WeatherProviderInvalidResponseError(
+            f'Weather API "{_TEMPERATURE_VARIABLE}" is out of range'
+        ) from error
+    if not math.isfinite(temperature):
         raise WeatherProviderInvalidResponseError(
             f'Weather API "{_TEMPERATURE_VARIABLE}" is not finite'
         )
-    return float(value)
+    return temperature
 
 
 def _read_time(current: dict[str, object]) -> datetime:
