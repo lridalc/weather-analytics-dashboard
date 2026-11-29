@@ -104,9 +104,9 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 - [x] Domain models for weather
 - [x] Use case: get current weather
-- [ ] Geocoding service (shared infrastructure)
-- [ ] Open-Meteo adapter integration
-- [ ] `/weather/current` endpoint with error mapping
+- [x] Geocoding service (shared infrastructure)
+- [x] Open-Meteo adapter integration
+- [x] `/weather/current` endpoint with error mapping
 - [ ] CLI: `weather now <city>`
 - [ ] Full integration tests
 
