@@ -49,11 +49,11 @@ class TestLevel:
 
 
 class TestOutput:
-    """Messages reach stdout or stderr."""
+    """Messages reach stderr, leaving stdout to the program's own output."""
 
     @pytest.mark.no_test_environment
-    def test_logging_outputs_messages(self, settings, capsys):
-        """Logging should produce output to stdout/stderr."""
+    def test_logging_writes_messages_to_stderr_only(self, settings, capsys):
+        """A CLI piping its output must not get log lines mixed into it."""
         setup_logging(settings)
 
         logger = logging.getLogger("test_logger")
@@ -62,7 +62,8 @@ class TestOutput:
         captured = capsys.readouterr()
 
         # Avoid strict formatting checks → only validate signal
-        assert "test message" in captured.out or "test message" in captured.err
+        assert "test message" in captured.err
+        assert captured.out == ""
 
 
 class TestIdempotency:
