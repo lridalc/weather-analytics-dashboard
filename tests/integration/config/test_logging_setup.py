@@ -1,12 +1,6 @@
 """
 Tests for logging configuration.
 
-These tests validate:
-- Root logger configuration
-- Log level behavior
-- Idempotency of setup
-- Real log emission
-
 They avoid fragile assertions tied to exact formatting or environment.
 """
 
@@ -17,12 +11,8 @@ import pytest
 from weather_analytics_dashboard.config import setup_logging
 
 
-class TestLoggingSetup:
-    """Tests for logging setup behavior."""
-
-    # ==================================================================================
-    # ROOT LOGGER CONFIGURATION
-    # ==================================================================================
+class TestLevel:
+    """The configured level is validated, set on the root logger and filters."""
 
     @pytest.mark.no_test_environment
     def test_setup_logging_sets_root_level(self, settings):
@@ -32,10 +22,6 @@ class TestLoggingSetup:
         root_logger = logging.getLogger()
 
         assert root_logger.level == logging.DEBUG
-
-    # ==================================================================================
-    # LOG EMISSION
-    # ==================================================================================
 
     def test_logging_emits_messages_at_expected_level(self, settings, caplog):
         """Logging should respect configured log level."""
@@ -54,6 +40,17 @@ class TestLoggingSetup:
         assert "debug message" not in messages
         assert "warning message" in messages
 
+    def test_invalid_log_level_raises_error(self, settings):
+        """Invalid log level should raise ValueError."""
+        settings.log_level = "INVALID"
+
+        with pytest.raises(ValueError):
+            setup_logging(settings)
+
+
+class TestOutput:
+    """Messages reach stdout or stderr."""
+
     @pytest.mark.no_test_environment
     def test_logging_outputs_messages(self, settings, capsys):
         """Logging should produce output to stdout/stderr."""
@@ -67,9 +64,10 @@ class TestLoggingSetup:
         # Avoid strict formatting checks → only validate signal
         assert "test message" in captured.out or "test message" in captured.err
 
-    # ==================================================================================
-    # IDEMPOTENCY
-    # ==================================================================================
+
+class TestIdempotency:
+    """Repeated setup adds no handlers and removes none."""
+
     @pytest.mark.no_test_environment
     def test_setup_logging_is_idempotent(self, settings):
         """
@@ -96,9 +94,9 @@ class TestLoggingSetup:
         # Should not remove existing handlers
         assert handlers_after_first >= initial_handlers
 
-    # =========================================================================
-    # THIRD-PARTY LOGGING CONTROL
-    # =========================================================================
+
+class TestThirdPartyLoggers:
+    """Noisy library loggers are raised to WARNING."""
 
     @pytest.mark.parametrize(
         "logger_name",
@@ -111,14 +109,3 @@ class TestLoggingSetup:
         logger = logging.getLogger(logger_name)
 
         assert logger.level >= logging.WARNING
-
-    # =========================================================================
-    # ERROR HANDLING
-    # =========================================================================
-
-    def test_invalid_log_level_raises_error(self, settings):
-        """Invalid log level should raise ValueError."""
-        settings.log_level = "INVALID"
-
-        with pytest.raises(ValueError):
-            setup_logging(settings)
