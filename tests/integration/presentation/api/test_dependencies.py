@@ -116,11 +116,11 @@ class TestTypeAliases:
     """The annotated aliases for FastAPI injection exist."""
 
     def test_container_type_alias_exists(self):
-        """StateContainer type alias should be defined."""
-        assert hasattr(dependencies, "Container")
-        assert dependencies.Container is not None
+        """ContainerDep type alias should be defined."""
+        assert hasattr(dependencies, "ContainerDep")
+        assert dependencies.ContainerDep is not None
 
     def test_settings_type_alias_exists(self):
-        """StateSettings type alias should be defined."""
-        assert hasattr(dependencies, "Settings")
-        assert dependencies.Settings is not None
+        """SettingsDep type alias should be defined."""
+        assert hasattr(dependencies, "SettingsDep")
+        assert dependencies.SettingsDep is not None
