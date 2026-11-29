@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Weather Analytics Dashboard follows a layered architecture inspired by Clean Architecture and Ports & Adapters (Hexagonal Architecture). The system is designed to separate concerns clearly, isolate business logic from external dependencies, and enable multiple entry points (API and CLI) to interact with the same core functionality.
+The Weather Analytics Dashboard follows a layered architecture inspired by Clean Architecture and Ports & Adapters (Hexagonal Architecture). The system is designed to separate concerns clearly, isolate business logic from external dependencies, and enable multiple entry points (API, CLI and web dashboard) to interact with the same core functionality.
 
 The architecture emphasizes:
 
@@ -23,7 +23,7 @@ The core idea is simple:
 ┌───────────────────────────────────────────────┐
 │               PRESENTATION LAYER              │
 │                                               │
-│       API Interface        CLI Interface      │
+│  API Interface  CLI Interface  Web Dashboard  │
 └───────────────────────┬───────────────────────┘
                         │
                         ▼
@@ -58,12 +58,14 @@ The presentation layer handles all user interaction.
 
 **Responsibilities:**
 
-- Accept user input from API or CLI
+- Accept user input from API, CLI or web dashboard
 - Validate request parameters
 - Invoke application services
-- Format and return responses (JSON for API, text for CLI)
+- Format and return responses (JSON for API, text for CLI, HTML for the web dashboard)
 
 The presentation layer does **not** contain business logic. It serves purely as an entry point and response formatter.
+
+The web dashboard is rendered on the server from templates and served by the same FastAPI application as the API, with its HTML routes kept apart from the JSON routes.
 
 ---
 
@@ -127,8 +129,8 @@ The system defines a single domain port:
 
 ```python
 class WeatherProviderPort:
-    async def get_current(location: str): ...
-    async def get_forecast(location: str, days: int): ...
+    async def get_current_weather(location: str, country_code: str | None = None): ...
+    async def get_forecast_weather(location: str, days: int): ...
 ```
 
 - The domain works with **location as a string**
@@ -145,9 +147,9 @@ Each provider adapter implements `WeatherProviderPort` differently depending on 
 
 Flow inside the adapter:
 
-1. Resolve location → coordinates (via shared `GeocodingService`)
+1. Resolve location → coordinates and the place found (via shared `GeocodingService`)
 2. Fetch weather data using coordinates
-3. Return domain models
+3. Return domain models, with the place found as the resolved location
 
 This logic is **fully internal to the adapter** and invisible to the domain and application layers.
 
@@ -157,7 +159,8 @@ This logic is **fully internal to the adapter** and invisible to the domain and 
 
 ### Geocoding Service
 
-- Responsibility: resolve location names into coordinates
+- Responsibility: resolve location names into coordinates, together with the name, region and country code of the place found
+- Accepts an optional country code to filter the search; the location text, which may include a region after a comma, is passed unchanged
 - Scope: infrastructure-only, **shared across all providers that require it**
 - Not exposed as a domain port
 - Includes its own in-memory cache (7-day TTL) to avoid redundant lookups
@@ -167,7 +170,9 @@ Making the geocoding service shared (rather than duplicated per provider) preven
 Example:
 
 ```python
-coordinates = await geocoding_service.resolve("Madrid")
+result = await geocoding_service.resolve("Pamplona", country_code="ES")
+result.coordinates        # latitude and longitude
+result.resolved_location  # ResolvedLocation(name="Pamplona", region="Navarre", country_code="ES")
 ```
 
 ---
@@ -216,14 +221,14 @@ GeocodingService (shared, with internal cache)
 
 ## Data Flow
 
-User → API/CLI → Application → WeatherProvider → (Decorator Cache) → Provider Adapter → GeocodingService → External API → Response
+User → API/CLI/Web → Application → WeatherProvider → (Decorator Cache) → Provider Adapter → GeocodingService → External API → Response
 
 ---
 
 ## Weather Request Flow
 
 1. Validate location
-2. Call `WeatherProvider.get_current(location)`
+2. Call `WeatherProvider.get_current_weather(location)`
 3. Check cache (decorator)
 4. Delegate to provider adapter
 5. Resolve location via shared `GeocodingService` (uses internal cache)
@@ -245,7 +250,14 @@ User → API/CLI → Application → WeatherProvider → (Decorator Cache) → P
 ## Domain Models
 
 ```python
+class ResolvedLocation:
+    name: str
+    region: str | None
+    country_code: str | None
+
 class WeatherData:
+    location: str                         # as requested
+    resolved_location: ResolvedLocation   # as found by the provider
     temperature: float
     timestamp: datetime
 
@@ -261,7 +273,7 @@ class ForecastData:
 
 ```python
 class WeatherProviderPort:
-    async def get_current_weather(location): ...
+    async def get_current_weather(location, country_code=None): ...
     async def get_forecast_weather(location, days): ...
 
 class HistoryRepositoryPort:
@@ -277,10 +289,14 @@ Errors are handled in layers, with explicit mapping at each boundary:
 
 1. **Infrastructure Layer:** Catches external exceptions (e.g., HTTPX errors), wraps as domain exceptions
 2. **Domain Layer:** Raises domain-specific exceptions only
-3. **Application Layer:** Maps domain exceptions to error codes
-4. **Presentation Layer:** Formats errors for the interface (JSON for API, text for CLI)
+3. **Application Layer:** Lets domain exceptions propagate, without mapping them
+4. **Presentation Layer:** Maps each domain exception to an error code in a single module shared by the three interfaces, then renders it for each one (HTTP status and JSON for the API, message and exit code for the CLI, HTML message for the web dashboard)
 
-Infrastructure failures never leak to clients. The same error taxonomy is applied consistently across both interfaces.
+The error code is an interface concern, like the HTTP status, so it is decided at the edge: one table serves the three interfaces, and the use cases stay thin orchestrators. Any exception without a mapping becomes `INTERNAL_ERROR`.
+
+Infrastructure failures never leak to clients: provider and internal errors carry generic messages, and the details go only to the logs. The same error taxonomy is applied consistently across all three interfaces.
+
+Input validation follows the same pattern. The rules for a location and a country code (trimming, length limits, two-letter format, upper case) live in a single presentation module shared by the three interfaces. Each rule returns the normalized value or raises an error with the message for the user, and each interface only turns that error into its own kind of rejection (an `INVALID_INPUT` response for the API, a usage error with exit code 2 for the CLI), so the three interfaces accept the same input and explain a rejection with the same words.
 
 ---
 
@@ -290,7 +306,7 @@ Infrastructure failures never leak to clients. The same error taxonomy is applie
 
 - Centralized configuration via a `pydantic-settings` module
 - Configuration is loaded from environment variables or a `.env` file
-- Infrastructure-specific details (such as the provider API key) are read using generic variable names (e.g., `WEATHER_API_KEY`) to maintain abstraction and avoid coupling the configuration layer to a specific vendor
+- Infrastructure-specific details (such as the provider URLs) are read using generic variable names (e.g., `WEATHER_API_URL`, `GEOCODING_API_URL`) to maintain abstraction and avoid coupling the configuration layer to a specific vendor
 
 ### Logging
 
@@ -306,9 +322,14 @@ Infrastructure failures never leak to clients. The same error taxonomy is applie
 
 ## Deployment (v1.0)
 
-- Single FastAPI application
+- Single FastAPI application serving the API and the web dashboard
 - Local file-based persistence (SQLite)
 - In-memory cache
+- Runs locally with `uv` or in a Docker container started with Docker Compose:
+  - One `uvicorn` process per container, so the in-memory cache and rate limiter stay consistent
+  - Port published only on the host loopback (`http://localhost:8000`)
+  - SQLite file stored in a named volume, so history survives container restarts
+  - Same environment variables as a local run
 
 ---
 
@@ -320,3 +341,4 @@ Infrastructure failures never leak to clients. The same error taxonomy is applie
 - Caching is applied via **composition (decorator), not inheritance**
 - Retry logic is centralized at the **HTTP layer**, not scattered across adapters
 - System is designed for **extensibility without modifying core logic**
+- New interfaces (such as the web dashboard) are added as **presentation adapters** over the same application services

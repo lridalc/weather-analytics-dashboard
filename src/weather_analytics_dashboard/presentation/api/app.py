@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from typing import Any
 
 from fastapi import FastAPI
@@ -71,8 +72,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = _WeatherApp(
         title="Weather Analytics Dashboard",
-        description="Weather data service - MVP scaffold (health check only)",
-        version="0.1.0",
+        description=(
+            "Current weather by location, with the place actually found, "
+            "from Open-Meteo data."
+        ),
+        # Read from the installed package, so it always matches pyproject.toml.
+        version=version("weather-analytics-dashboard"),
         lifespan=lifespan,
     )
 
