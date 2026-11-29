@@ -1,5 +1,6 @@
 """Unit tests for GetCurrentWeatherService."""
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
@@ -87,3 +88,24 @@ class TestGetCurrentWeatherService:
         mock_weather_provider.get_current_weather.assert_awaited_once_with(
             "UnknownCity", country_code=None
         )
+
+    async def test_execute_logs_requested_country_and_resolved_location(
+        self, mock_weather_provider, caplog
+    ):
+        """Logs should tell apart lookups of an ambiguous name (ADR-027)."""
+        mock_weather_provider.get_current_weather.return_value = WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Florida", country_code="US"
+            ),
+            temperature=20.3,
+            timestamp=datetime(2026, 11, 28, 21, 0, 0, tzinfo=UTC),
+        )
+        service = GetCurrentWeatherService(mock_weather_provider)
+        caplog.set_level(logging.INFO)
+
+        await service.execute("Atlantis", country_code="US")
+
+        request_log, result_log = caplog.messages
+        assert "country_code=US" in request_log
+        assert "Atlantis, Florida, US" in result_log
