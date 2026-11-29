@@ -367,6 +367,15 @@ class TestMalformedResponse:
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
+    async def test_integer_temperature_beyond_float_range_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        """JSON integers have no size limit; one too large for a float is malformed."""
+        httpx_mock.add_response(json=forecast_response_with_temperature(10**400))
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_current_weather("Madrid")
+
     @pytest.mark.parametrize(
         "time",
         [None, "yesterday", 1763822700],
