@@ -489,6 +489,15 @@ class TestCache:
 
         assert len(httpx_mock.get_requests()) == 1
 
+    async def test_cache_ignores_country_code_case(self, service, httpx_mock):
+        """Service should treat "es" and "ES" as the same country."""
+        add_location(httpx_mock, "Pamplona", country_code="es")
+
+        await service.resolve("Pamplona", country_code="es")
+        await service.resolve("Pamplona", country_code="ES")
+
+        assert len(httpx_mock.get_requests()) == 1
+
     async def test_entry_is_valid_just_before_ttl(
         self, service, httpx_mock, frozen_time
     ):

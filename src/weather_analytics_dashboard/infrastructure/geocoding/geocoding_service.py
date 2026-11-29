@@ -89,7 +89,7 @@ class GeocodingService:
         """Resolve a location name into coordinates and the place found.
 
         Successful results are cached by name, ignoring case and surrounding spaces,
-        and by country code.
+        and by country code, ignoring case.
 
         Args:
             location: City or location name (e.g., "Madrid").
@@ -111,7 +111,8 @@ class GeocodingService:
                 unexpected shape), or a region or country code that is not text.
         """
         name = location.strip()
-        key = (name.casefold(), country_code)
+        country_key = country_code.upper() if country_code is not None else None
+        key = (name.casefold(), country_key)
         cached = self._cached(key)
         if cached is not None:
             return cached
