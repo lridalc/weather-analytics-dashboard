@@ -13,20 +13,32 @@ def schema():
     return create_app().openapi()
 
 
-class TestCurrentWeatherResponses:
-    """/weather/current documents the responses it really returns."""
+WEATHER_PATHS = ["/weather/current", "/weather/forecast"]
 
-    def test_documents_the_success_and_every_error_status(self, schema):
-        responses = schema["paths"]["/weather/current"]["get"]["responses"]
+
+class TestWeatherResponses:
+    """Every weather route documents the responses it really returns."""
+
+    @pytest.mark.parametrize("path", WEATHER_PATHS)
+    def test_documents_the_success_and_every_error_status(self, schema, path):
+        responses = schema["paths"][path]["get"]["responses"]
 
         assert set(responses) == {"200", "400", "404", "500", "502", "503"}
 
     @pytest.mark.parametrize("status_code", ["400", "404", "500", "502", "503"])
-    def test_documents_errors_with_the_shared_error_body(self, schema, status_code):
-        response = schema["paths"]["/weather/current"]["get"]["responses"][status_code]
+    @pytest.mark.parametrize("path", WEATHER_PATHS)
+    def test_documents_errors_with_the_shared_error_body(
+        self, schema, path, status_code
+    ):
+        response = schema["paths"][path]["get"]["responses"][status_code]
 
         content = response["content"]["application/json"]["schema"]
         assert content == {"$ref": "#/components/schemas/ErrorResponse"}
+
+    def test_forecast_invalid_input_mentions_days(self, schema):
+        response = schema["paths"]["/weather/forecast"]["get"]["responses"]["400"]
+
+        assert "days" in response["description"]
 
     def test_lists_every_error_code_in_the_error_body(self, schema):
         detail = schema["components"]["schemas"]["ErrorDetail"]
@@ -40,6 +52,21 @@ class TestCurrentWeatherResponses:
             "EXTERNAL_API_ERROR",
             "INTERNAL_ERROR",
         }
+
+
+class TestForecastDays:
+    """/weather/forecast documents the day range shared by every interface."""
+
+    def test_documents_range_and_default(self, schema):
+        parameters = schema["paths"]["/weather/forecast"]["get"]["parameters"]
+        days = next(
+            parameter for parameter in parameters if parameter["name"] == "days"
+        )
+
+        assert days["required"] is False
+        assert days["schema"]["minimum"] == 1
+        assert days["schema"]["maximum"] == 16
+        assert days["schema"]["default"] == 5
 
 
 class TestNoValidationErrorSchema:
@@ -69,3 +96,6 @@ class TestInfo:
 
     def test_describes_more_than_the_health_check(self, schema):
         assert "health check only" not in schema["info"]["description"]
+
+    def test_describes_the_forecast(self, schema):
+        assert "forecast" in schema["info"]["description"].lower()
