@@ -1,7 +1,7 @@
 """Domain models for weather data."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 
 @dataclass(frozen=True)
@@ -40,3 +40,38 @@ class WeatherData:
     resolved_location: ResolvedLocation
     temperature: float
     timestamp: datetime
+
+
+@dataclass(frozen=True)
+class DailyForecast:
+    """Forecast temperatures for one day at the forecast's location.
+
+    Attributes:
+        date: Day the temperatures belong to, in the location's local time.
+        min_temperature: Lowest temperature of the day, in Celsius.
+        max_temperature: Highest temperature of the day, in Celsius.
+        avg_temperature: Mean temperature of the day, in Celsius.
+    """
+
+    date: date
+    min_temperature: float
+    max_temperature: float
+    avg_temperature: float
+
+
+@dataclass
+class ForecastData:
+    """Daily weather forecast for a specific location.
+
+    The location is stored once for the whole forecast, so every day belongs to
+    the same place.
+
+    Attributes:
+        location: Location as requested, unchanged (e.g., "Lond", "Atlantis, Maryland").
+        resolved_location: Place the provider actually found for it.
+        daily_forecasts: One entry per day, in date order, starting today.
+    """
+
+    location: str
+    resolved_location: ResolvedLocation
+    daily_forecasts: list[DailyForecast]
