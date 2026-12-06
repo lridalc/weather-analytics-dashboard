@@ -69,7 +69,8 @@ class ForecastData:
     Attributes:
         location: Location as requested, unchanged (e.g., "Lond", "Atlantis, Maryland").
         resolved_location: Place the provider actually found for it.
-        daily_forecasts: One entry per day, in date order, starting today.
+        daily_forecasts: One entry per day, in date order, starting today; it may
+            hold fewer days than requested.
     """
 
     location: str

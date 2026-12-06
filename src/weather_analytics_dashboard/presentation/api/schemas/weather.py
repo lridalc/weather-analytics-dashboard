@@ -67,5 +67,8 @@ class ForecastWeatherResponse(BaseModel):
     )
     resolved_location: ResolvedLocationResponse
     daily_forecasts: list[DailyForecastResponse] = Field(
-        description="One entry per day, in date order, starting today."
+        description=(
+            "One entry per day, in date order, starting today. The last days are"
+            " missing if the provider has no data for them yet."
+        )
     )
