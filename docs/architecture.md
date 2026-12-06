@@ -130,7 +130,9 @@ The system defines a single domain port:
 ```python
 class WeatherProviderPort:
     async def get_current_weather(location: str, country_code: str | None = None): ...
-    async def get_forecast_weather(location: str, days: int): ...
+    async def get_forecast_weather(
+        location: str, days: int, country_code: str | None = None
+    ): ...
 ```
 
 - The domain works with **location as a string**
@@ -261,11 +263,19 @@ class WeatherData:
     temperature: float
     timestamp: datetime
 
+class DailyForecast:
+    date: date                            # in the location's local time
+    min_temperature: float
+    max_temperature: float
+    avg_temperature: float
+
 class ForecastData:
-    min_temp: float
-    max_temp: float
-    avg_temp: float
+    location: str                         # as requested
+    resolved_location: ResolvedLocation   # as found by the provider
+    daily_forecasts: list[DailyForecast]  # in date order, starting today
 ```
+
+A forecast stores its location once, next to the list of days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's.
 
 ---
 
@@ -274,7 +284,7 @@ class ForecastData:
 ```python
 class WeatherProviderPort:
     async def get_current_weather(location, country_code=None): ...
-    async def get_forecast_weather(location, days): ...
+    async def get_forecast_weather(location, days, country_code=None): ...
 
 class HistoryRepositoryPort:
     async def save(): ...
