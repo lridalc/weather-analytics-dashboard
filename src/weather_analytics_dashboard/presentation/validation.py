@@ -8,7 +8,11 @@ into its own kind of rejection.
 import re
 import unicodedata
 
-from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+from weather_analytics_dashboard.config.constants import (
+    MAX_FORECAST_DAYS,
+    MAX_LOCATION_LENGTH,
+    MIN_FORECAST_DAYS,
+)
 
 
 def normalize_location(location: str) -> str:
@@ -43,3 +47,22 @@ def normalize_country_code(country_code: str) -> str:
     if not re.fullmatch(r"[A-Za-z]{2}", country_code):
         raise ValueError("must be a two-letter ISO-3166-1 code (e.g., ES)")
     return country_code.upper()
+
+
+def normalize_days(days: str) -> int:
+    """Return the number of forecast days as an integer.
+
+    Only ASCII digits are accepted: int() alone would also take spaces, underscores
+    ("1_6") and other scripts' digits.
+
+    Raises:
+        ValueError: If it is not a whole number from MIN_FORECAST_DAYS to
+            MAX_FORECAST_DAYS.
+    """
+    if not re.fullmatch(r"[0-9]+", days) or not (
+        MIN_FORECAST_DAYS <= int(days) <= MAX_FORECAST_DAYS
+    ):
+        raise ValueError(
+            f"must be an integer from {MIN_FORECAST_DAYS} to {MAX_FORECAST_DAYS}"
+        )
+    return int(days)
