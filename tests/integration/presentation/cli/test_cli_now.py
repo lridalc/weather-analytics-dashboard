@@ -229,7 +229,7 @@ class TestErrorMapping:
 class TestContainerClosing:
     """The container's resources are released after every command."""
 
-    def test_closes_the_container_after_printing_the_weather(self, run_cli, container):
+    def test_closes_the_container_after_a_successful_lookup(self, run_cli, container):
         run_cli(["now", "Atlantis"])
 
         container.aclose.assert_awaited_once()
