@@ -2,7 +2,10 @@
 
 import pytest
 
-from weather_analytics_dashboard.presentation.validation import normalize_location
+from weather_analytics_dashboard.presentation.validation import (
+    normalize_days,
+    normalize_location,
+)
 
 
 class TestNormalizeLocation:
@@ -23,3 +26,17 @@ class TestNormalizeLocation:
         location = "Mazandaran‌"
 
         assert normalize_location(f" {location} ") == location
+
+
+class TestNormalizeDays:
+    """Rules for the number of forecast days."""
+
+    # int() accepts all of these, so each one would slip through as a valid number.
+    @pytest.mark.parametrize(
+        "days",
+        [" 5 ", "1_6", "+5", "٥"],
+        ids=["surrounding_spaces", "underscore", "plus_sign", "arabic_indic_digit"],
+    )
+    def test_rejects_anything_but_ascii_digits(self, days):
+        with pytest.raises(ValueError, match="must be an integer"):
+            normalize_days(days)
