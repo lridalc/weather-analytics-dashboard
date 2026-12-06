@@ -1,6 +1,6 @@
 [project]
 name = "weather-analytics-dashboard"
-version = "0.2.0"
+version = "0.3.0"
 authors = [{ name = "lridalc", email = "lridalc1m@gmail.com" }]
 description = "Weather Analytics Dashboard with REST API and CLI"
 readme = "README.md"

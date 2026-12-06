@@ -396,9 +396,13 @@ git merge --no-ff feat/3-weather-forecast-api -m "feat: merge forecast API endpo
 git merge --no-ff feat/3-weather-forecast-cli -m "feat: merge forecast CLI command into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.3.0`
 ```bash
 git commit -m "chore(release): prepare v0.3.0"
+git switch develop
+git merge --no-ff chore/release-v0.3.0 -m "chore(release): merge v0.3.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -489,9 +493,13 @@ git merge --no-ff feat/4-weather-history-api -m "feat: merge history API endpoin
 git merge --no-ff feat/4-weather-history-cli -m "feat: merge history CLI command into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.4.0`
 ```bash
 git commit -m "chore(release): prepare v0.4.0"
+git switch develop
+git merge --no-ff chore/release-v0.4.0 -m "chore(release): merge v0.4.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -519,9 +527,13 @@ git tag -a "v0.4.0" -m "feat: release v0.4.0 - history endpoint working (all end
 git merge --no-ff feat/5-retry-http -m "feat: merge retry http client into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.5.0`
 ```bash
 git commit -m "chore(release): prepare v0.5.0"
+git switch develop
+git merge --no-ff chore/release-v0.5.0 -m "chore(release): merge v0.5.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -549,9 +561,13 @@ git tag -a "v0.5.0" -m "feat: release v0.5.0 - retry working"
 git merge --no-ff feat/6-caching -m "feat: merge caching decorator for weather provider into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.6.0`
 ```bash
 git commit -m "chore(release): prepare v0.6.0"
+git switch develop
+git merge --no-ff chore/release-v0.6.0 -m "chore(release): merge v0.6.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -611,9 +627,13 @@ git merge --no-ff feat/7-web-dashboard-forecast -m "feat: merge web forecast vie
 git merge --no-ff feat/7-web-dashboard-history -m "feat: merge web history view into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.7.0`
 ```bash
 git commit -m "chore(release): prepare v0.7.0"
+git switch develop
+git merge --no-ff chore/release-v0.7.0 -m "chore(release): merge v0.7.0 preparation into develop"
 ```
 
 **Merge to main:**
@@ -641,9 +661,13 @@ git tag -a "v0.7.0" -m "feat: release v0.7.0 - web dashboard working"
 git merge --no-ff build/docker -m "build: merge Docker support into develop"
 ```
 
-**Prepare release**
+**Prepare release** (on its own branch: no direct commits to `develop`)
+
+**Branch:** `chore/release-v0.8.0`
 ```bash
 git commit -m "chore(release): prepare v0.8.0"
+git switch develop
+git merge --no-ff chore/release-v0.8.0 -m "chore(release): merge v0.8.0 preparation into develop"
 ```
 
 **Merge to main:**

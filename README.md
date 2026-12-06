@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice done (`/weather/forecast` and `weather forecast`); release v0.3.0 next.
+> 🚧 **PROJECT STATUS:** v0.3.0 released: current weather and daily forecast through the API (`/weather/current`, `/weather/forecast`) and the CLI (`weather now`, `weather forecast`). Next: history persistence (v0.4.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -71,7 +71,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | :-----: | ---------------------------------------- | :----: |
 | 0.1.0   | Foundation (`/health`)                   | ✅     |
 | 0.2.0   | Current Weather API (`/weather/current`) | ✅     |
-| 0.3.0   | Forecast System (`/weather/forecast`)    | 🚧     |
+| 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
 | 0.4.0   | History Persistence (`/weather/history`) | -      |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
@@ -360,7 +360,8 @@ The current structure is the foundational layer. The system will evolve incremen
 ├── src/weather_analytics_dashboard/
 │   ├── application/                       # Use cases (business workflows)
 │   │   └── services/
-│   │       └── get_current_weather.py
+│   │       ├── get_current_weather.py
+│   │       └── get_forecast_weather.py
 │   ├── config/                            # Configuration, settings, constants, and exceptions
 │   │   ├── constants.py
 │   │   ├── exceptions.py
