@@ -93,6 +93,14 @@ _ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
         "limiting requests (RATE_LIMITED).",
     },
 }
+# The forecast also rejects the number of days.
+_FORECAST_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **_ERROR_RESPONSES,
+    status.HTTP_400_BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "Invalid location, country code or days (INVALID_INPUT).",
+    },
+}
 
 
 @router.get(
@@ -121,7 +129,7 @@ async def get_current_weather(
     "/forecast",
     status_code=status.HTTP_200_OK,
     response_model=ForecastWeatherResponse,
-    responses=_ERROR_RESPONSES,
+    responses=_FORECAST_ERROR_RESPONSES,
     summary="Daily forecast",
     description="Returns the minimum, maximum and mean temperature of each day for a "
     "location, starting today in the location's local time.",
