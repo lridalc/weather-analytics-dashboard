@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.3.0] - 2026-12-06
+
+### Added
+- **`GET /weather/forecast` API endpoint**: the minimum, maximum and mean temperature of each day for a `location`, with the optional `country_code` filter and `resolved_location` of the current weather. `days` takes 1 to 16 (5 by default); the first day is today and dates follow the location's local time (ADR-029).
+- **`weather forecast <location>` CLI command**, with `--days` and `--country-code`: it prints the place found and a table of the daily temperatures, with the same exit codes as `weather now`.
+- Shared rule for the number of days in every interface: only ASCII digits from 1 to 16, and one `INVALID_INPUT` message for every rejected value.
+- A forecast may hold fewer days than requested: when the provider has no data at all for the last day (the 16th local day west of Europe and in the far Pacific), that day is left out instead of failing the whole forecast (ADR-030).
+
+### Changed
+- `/docs` describes the service as current weather and daily forecast, and the forecast's 400 response covers `days`.
+- `make release` only prints the release steps; it no longer creates branches, commits, merges or pushes.
+- CI installs dependencies with `uv sync --locked`, so an out-of-date `uv.lock` fails the build.
+
+### Removed
+- The unused `weather_analytics_dashboard.__version__`, which still said 0.1.0; the version is read from the installed package.
+
 ## [v0.2.0] - 2026-11-30
 
 ### Added

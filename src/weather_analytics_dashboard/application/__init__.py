@@ -2,6 +2,6 @@
 
 This layer orchestrates use cases and coordinates between domain and infrastructure."""
 
-from .services import GetCurrentWeatherService
+from .services import GetCurrentWeatherService, GetForecastWeatherService
 
-__all__ = ["GetCurrentWeatherService"]
+__all__ = ["GetCurrentWeatherService", "GetForecastWeatherService"]

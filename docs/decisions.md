@@ -75,6 +75,8 @@ Each ADR follows this structure:
 | ADR-026 | Deployment     | Containerization                 | Docker + Docker Compose            | [🔗](#adr-026-containerization-docker-with-docker-compose) |
 | ADR-027 | External       | Location disambiguation          | Country filter + resolved location | [🔗](#adr-027-location-disambiguation-country-filter-and-resolved-location) |
 | ADR-028 | Error Handling | Error mapping location           | Presentation layer                 | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
+| ADR-029 | External       | Daily forecast                   | Local days, 1-16 range             | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| ADR-030 | External       | Forecast days without data       | Trailing empty days left out       | [🔗](#adr-030-forecast-days-without-data-left-out) |
 
 ---
 
@@ -1482,6 +1484,104 @@ When the service limits each client separately (then 429 with `RATE_LIMITED`), w
 
 ---
 
+## ADR-029: Daily Forecast: Local Days, Two-Part Model and Day Range
+
+### Status
+
+Accepted. Amended by [ADR-030](#adr-030-forecast-days-without-data-left-out) (days the provider has no data for).
+
+### Context
+
+The forecast (`GET /weather/forecast`, `weather forecast`) returns one entry per day. Checks against the real Open-Meteo forecast API on 2026-12-06 ([documentation](https://open-meteo.com/en/docs), read the same day):
+
+- `forecast_days` accepts 0 to 16 (7 by default); 17 returns 400 "Allowed range 0 to 16"
+- Daily variables require `timezone`; with `timezone=auto`, days follow the location's local time
+- `daily.time` lists dates as `YYYY-MM-DD`, starting today in that timezone, with one parallel list per variable
+
+Three choices were open: where a day starts and ends, how the domain models a multi-day forecast, and which day counts the service accepts.
+
+### Decision
+
+- **Days:** the first day is today and every date is a calendar day in the location's local time (`timezone=auto`), not in UTC or in the server's timezone
+- **Model:** `ForecastData(location, resolved_location, daily_forecasts)` holds the location once, and `DailyForecast(date, min_temperature, max_temperature, avg_temperature)` holds each day. The adapter pairs Open-Meteo's parallel lists into one `DailyForecast` per day and rejects lists of different lengths
+- **Range:** 1 to 16 days, 5 by default. The port requires `days`; the default and the range belong to the presentation layer, shared by the API and the CLI. A non-integer and an out-of-range value get the same `INVALID_INPUT` message
+- **Response:** the API echoes the domain names, as in the current weather response:
+
+  ```json
+  {
+    "location": "London",
+    "resolved_location": {"name": "London", "region": "England", "country_code": "GB"},
+    "daily_forecasts": [
+      {"date": "2026-12-06", "min_temperature": 3.2, "max_temperature": 12.6, "avg_temperature": 7.7}
+    ]
+  }
+  ```
+
+### Rationale
+
+- A day in the location's time is what a user means by "tomorrow in London"; a UTC day would mix two local days far from Greenwich
+- Storing the location once makes it impossible for two days of one forecast to belong to different places
+- Open-Meteo's own limit is the honest upper bound; 0 is excluded because an empty forecast answers nothing
+- One validation rule for every interface keeps the API and the CLI consistent, as with `location` and `country_code`
+- Reusing the domain names and `resolved_location` keeps one vocabulary from the domain to the response
+
+### Consequences
+
+**Positive:**
+
+- Dates mean the same for every location and do not depend on where the server runs
+- The response shape matches `/weather/current`
+
+**Negative:**
+
+- "Today" depends on the location: near midnight, two locations may start on different dates
+- A provider with a lower day limit would need the range moved or checked per provider
+- The forecast cache ([ADR-014](#adr-014-cache-application-decorator-pattern)) must key on `days` as well as location and country code
+
+### When to Revisit
+
+If a second provider with a different day range is added, or if users need hourly forecasts or a start date other than today.
+
+---
+
+## ADR-030: Forecast Days Without Data Left Out
+
+### Status
+
+Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range).
+
+### Context
+
+ADR-029 lets the adapter reject any `null` in Open-Meteo's daily lists. Calls to the real API on 2026-12-06 with `forecast_days=16` and `timezone=auto` showed that the last local day comes with its date and every value `null` for Honolulu, Anchorage, Pago Pago, Los Angeles and Kiritimati, but not for Pamplona, Tokyo or New York: that day reaches past the forecast model's horizon. Rejecting it made every 16-day forecast for those places fail with `EXTERNAL_API_ERROR`.
+
+### Decision
+
+The adapter leaves out the last days whose minimum, maximum and mean are all `null`, so a forecast may hold fewer days than requested. Any other `null`, a partial day or an empty day before a day with data, is still a malformed response, and so is a forecast left with no day at all.
+
+### Rationale
+
+- A day the provider cannot forecast yet is missing data, not a broken response; failing the other fifteen days helps nobody
+- Only trailing, fully empty days match the cause (the model's horizon), so the check stays strict for everything else
+- Returning fewer days keeps every value a real number: no `null` reaches the domain, the API or the CLI table
+
+### Consequences
+
+**Positive:**
+
+- 16-day forecasts work for every location
+- The response shape and the domain model do not change
+
+**Negative:**
+
+- A caller cannot assume that `daily_forecasts` has exactly `days` entries
+- The cut is silent: the response does not say why a day is missing
+
+### When to Revisit
+
+If users need to know that a day was dropped, or if a provider marks missing values differently.
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1564,3 +1664,4 @@ When the service limits each client separately (then 429 with `RATE_LIMITED`), w
 | 2026-11-28 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
 | 2026-11-29 | ADR-028 | Error mapping in the presentation layer           | Accepted   | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | 2026-11-29 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
+| 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Accepted   | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |

@@ -73,8 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = _WeatherApp(
         title="Weather Analytics Dashboard",
         description=(
-            "Current weather by location, with the place actually found, "
-            "from Open-Meteo data."
+            "Current weather and daily forecast by location, with the place "
+            "actually found, from Open-Meteo data."
         ),
         # Read from the installed package, so it always matches pyproject.toml.
         version=version("weather-analytics-dashboard"),

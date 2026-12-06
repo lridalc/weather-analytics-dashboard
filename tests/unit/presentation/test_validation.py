@@ -2,7 +2,10 @@
 
 import pytest
 
-from weather_analytics_dashboard.presentation.validation import normalize_location
+from weather_analytics_dashboard.presentation.validation import (
+    normalize_days,
+    normalize_location,
+)
 
 
 class TestNormalizeLocation:
@@ -23,3 +26,30 @@ class TestNormalizeLocation:
         location = "Mazandaran‌"
 
         assert normalize_location(f" {location} ") == location
+
+
+class TestNormalizeDays:
+    """Rules for the number of forecast days."""
+
+    # int() accepts all of these, so each one would slip through as a valid number.
+    @pytest.mark.parametrize(
+        "days",
+        [" 5 ", "1_6", "+5", "٥"],
+        ids=["surrounding_spaces", "underscore", "plus_sign", "arabic_indic_digit"],
+    )
+    def test_rejects_anything_but_ascii_digits(self, days):
+        with pytest.raises(ValueError, match="must be an integer"):
+            normalize_days(days)
+
+    # int() refuses more than 4300 digits with its own message, which named an
+    # internal Python setting in the response.
+    @pytest.mark.parametrize(
+        "days",
+        ["9" * 5000, "0" * 5000 + "5"],
+        ids=["too_many_digits", "too_many_leading_zeros"],
+    )
+    def test_rejects_long_numbers_with_the_shared_message(self, days):
+        with pytest.raises(ValueError) as error:
+            normalize_days(days)
+
+        assert str(error.value) == "must be an integer from 1 to 16"

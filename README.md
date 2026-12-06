@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** Architecture and documentation completed. Development in progress — vertical slice (/weather/current endpoint) currently being implemented.
+> 🚧 **PROJECT STATUS:** v0.3.0 released: current weather and daily forecast through the API (`/weather/current`, `/weather/forecast`) and the CLI (`weather now`, `weather forecast`). Next: history persistence (v0.4.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -70,8 +70,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | Version | Focus                                    | Status |
 | :-----: | ---------------------------------------- | :----: |
 | 0.1.0   | Foundation (`/health`)                   | ✅     |
-| 0.2.0   | Current Weather API (`/weather/current`) | 🚧     |
-| 0.3.0   | Forecast System (`/weather/forecast`)    | -      |
+| 0.2.0   | Current Weather API (`/weather/current`) | ✅     |
+| 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
 | 0.4.0   | History Persistence (`/weather/history`) | -      |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
@@ -116,11 +116,11 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### Forecast (Vertical Slice #2)
 
-- [ ] Forecast domain model
-- [ ] Forecast use case implementation
-- [ ] Open-Meteo adapter extension for forecasts
-- [ ] `/weather/forecast` endpoint with error mapping
-- [ ] CLI: `weather forecast <location> --days N`
+- [x] Forecast domain model
+- [x] Forecast use case implementation
+- [x] Open-Meteo adapter extension for forecasts
+- [x] `/weather/forecast` endpoint with error mapping
+- [x] CLI: `weather forecast <location> --days N`
 
 ---
 
@@ -211,7 +211,17 @@ weather history Tokyo
 
 Same business logic as API → different interface: the same input rules, the same error codes and the same messages.
 
-`weather now` prints the place found, the temperature and the time (UTC) on stdout. Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by `weather now --help`):
+`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default):
+
+```text
+$ weather forecast Pamplona --country-code ES --days 2
+Pamplona, Navarre, ES
+Date           Min    Max    Avg (°C)
+2026-12-06     3.2   12.6    7.7
+2026-12-07     1.1   12.2    5.6
+```
+
+Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by each command's `--help`):
 
 | Exit code | Error code           |
 | :-------: | -------------------- |
@@ -350,7 +360,8 @@ The current structure is the foundational layer. The system will evolve incremen
 ├── src/weather_analytics_dashboard/
 │   ├── application/                       # Use cases (business workflows)
 │   │   └── services/
-│   │       └── get_current_weather.py
+│   │       ├── get_current_weather.py
+│   │       └── get_forecast_weather.py
 │   ├── config/                            # Configuration, settings, constants, and exceptions
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -439,18 +450,31 @@ GET /weather/current?location=London&country_code=GB
 ### 📅 Forecast
 
 ```http
-GET /weather/forecast?location=London&days=3
+GET /weather/forecast?location=London&country_code=GB&days=2
 ```
+
+`days` is optional: 1 to 16, 5 by default. The first day is today, and dates follow the location's local time. The last day may be missing when the provider has no data for it yet: west of Europe and in the far Pacific, the 16th local day reaches past the forecast model's horizon. `country_code` works as in Current Weather.
 
 ```json
 {
   "location": "London",
-  "forecast": [
+  "resolved_location": {
+    "name": "London",
+    "region": "England",
+    "country_code": "GB"
+  },
+  "daily_forecasts": [
+    {
+      "date": "2026-04-08",
+      "min_temperature": 12.1,
+      "max_temperature": 19.3,
+      "avg_temperature": 15.7
+    },
     {
       "date": "2026-04-09",
-      "min_temp": 12.1,
-      "max_temp": 19.3,
-      "avg_temp": 15.7
+      "min_temperature": 11.4,
+      "max_temperature": 18.2,
+      "avg_temperature": 14.9
     }
   ]
 }
@@ -637,8 +661,7 @@ Removes cache files and temporary artifacts:
 
 ```bash
 make version                      # Show current version
-make release                      # Show release process steps
-make release VERSION=0.2.0        # Execute release (creates tag, pushes, syncs branches)
+make release VERSION=0.3.0        # Show the release steps (runs no git command)
 ```
 
 ---

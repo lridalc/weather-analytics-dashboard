@@ -1,5 +1,7 @@
 """Weather endpoint schemas."""
 
+# Aliased because Pydantic rejects a field named like its own type (date: date).
+from datetime import date as Date
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,3 +34,41 @@ class CurrentWeatherResponse(BaseModel):
     resolved_location: ResolvedLocationResponse
     temperature: float = Field(description="Temperature in Celsius.", examples=[17.6])
     timestamp: datetime = Field(description="When the data was collected (UTC).")
+
+
+class DailyForecastResponse(BaseModel):
+    """Forecast temperatures for one day."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    date: Date = Field(
+        description="Day the temperatures belong to, in the location's local time.",
+        examples=["2026-12-06"],
+    )
+    min_temperature: float = Field(
+        description="Lowest temperature of the day, in Celsius.", examples=[12.1]
+    )
+    max_temperature: float = Field(
+        description="Highest temperature of the day, in Celsius.", examples=[19.3]
+    )
+    avg_temperature: float = Field(
+        description="Mean temperature of the day, in Celsius.", examples=[15.7]
+    )
+
+
+class ForecastWeatherResponse(BaseModel):
+    """Daily forecast response model."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    location: str = Field(
+        description="Location as requested, without surrounding spaces.",
+        examples=["Atlantis"],
+    )
+    resolved_location: ResolvedLocationResponse
+    daily_forecasts: list[DailyForecastResponse] = Field(
+        description=(
+            "One entry per day, in date order, starting today. The last days are"
+            " missing if the provider has no data for them yet."
+        )
+    )
