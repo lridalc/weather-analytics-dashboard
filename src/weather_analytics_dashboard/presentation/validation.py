@@ -53,13 +53,16 @@ def normalize_days(days: str) -> int:
     """Return the number of forecast days as an integer.
 
     Only ASCII digits are accepted: int() alone would also take spaces, underscores
-    ("1_6") and other scripts' digits.
+    ("1_6") and other scripts' digits. No more digits than MAX_FORECAST_DAYS has
+    are read, so int() never sees a number long enough to refuse with its own
+    message.
 
     Raises:
         ValueError: If it is not a whole number from MIN_FORECAST_DAYS to
             MAX_FORECAST_DAYS.
     """
-    if not re.fullmatch(r"[0-9]+", days) or not (
+    max_digits = len(str(MAX_FORECAST_DAYS))
+    if not re.fullmatch(rf"[0-9]{{1,{max_digits}}}", days) or not (
         MIN_FORECAST_DAYS <= int(days) <= MAX_FORECAST_DAYS
     ):
         raise ValueError(
