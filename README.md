@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice (`/weather/forecast`) in progress: domain model, use case and Open-Meteo adapter done.
+> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice in progress: `/weather/forecast` endpoint done; `weather forecast` CLI command next.
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -119,7 +119,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] Forecast domain model
 - [x] Forecast use case implementation
 - [x] Open-Meteo adapter extension for forecasts
-- [ ] `/weather/forecast` endpoint with error mapping
+- [x] `/weather/forecast` endpoint with error mapping
 - [ ] CLI: `weather forecast <location> --days N`
 
 ---
@@ -439,18 +439,31 @@ GET /weather/current?location=London&country_code=GB
 ### 📅 Forecast
 
 ```http
-GET /weather/forecast?location=London&days=3
+GET /weather/forecast?location=London&country_code=GB&days=2
 ```
+
+`days` is optional: 1 to 16, 5 by default. The first day is today, and dates follow the location's local time. `country_code` works as in Current Weather.
 
 ```json
 {
   "location": "London",
-  "forecast": [
+  "resolved_location": {
+    "name": "London",
+    "region": "England",
+    "country_code": "GB"
+  },
+  "daily_forecasts": [
+    {
+      "date": "2026-04-08",
+      "min_temperature": 12.1,
+      "max_temperature": 19.3,
+      "avg_temperature": 15.7
+    },
     {
       "date": "2026-04-09",
-      "min_temp": 12.1,
-      "max_temp": 19.3,
-      "avg_temp": 15.7
+      "min_temperature": 11.4,
+      "max_temperature": 18.2,
+      "avg_temperature": 14.9
     }
   ]
 }

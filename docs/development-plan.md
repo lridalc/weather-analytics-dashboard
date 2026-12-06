@@ -371,8 +371,10 @@ git merge --no-ff feat/3-weather-forecast-infra -m "feat: merge Open-Meteo forec
 | :----: | ----------------------------------------------------------------- |
 | 1      | `test(api): add failing tests for GET /weather/forecast endpoint` |
 | 2      | `feat(api): implement GET /weather/forecast endpoint`             |
-| 3      | `feat(api): add forecast-specific error mapping`                  |
-| 4      | `chore(api): wire forecast dependencies via container`            |
+| 3      | ~~`feat(api): add forecast-specific error mapping`~~              |
+| 4      | ~~`chore(api): wire forecast dependencies via container`~~        |
+
+Commits 3 and 4 were not needed: the error handlers are global ([ADR-028](decisions.md#adr-028-error-mapping-in-the-presentation-layer)), and the container has built the forecast use case since 10.2, so commit 2 adds only the FastAPI dependency that reads it.
 
 **Merge to develop:**
 ```bash
