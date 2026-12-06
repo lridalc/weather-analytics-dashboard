@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import httpx
 
 from weather_analytics_dashboard.domain import (
+    ForecastData,
     WeatherData,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
@@ -96,6 +97,16 @@ class OpenMeteoAdapter:
             temperature=_read_temperature(current),
             timestamp=_read_time(current),
         )
+
+    async def get_forecast_weather(
+        self, location: str, days: int, country_code: str | None = None
+    ) -> ForecastData:
+        """Placeholder so the adapter keeps satisfying WeatherProviderPort.
+
+        Raises:
+            NotImplementedError: Always; Open-Meteo forecast support is not built yet.
+        """
+        raise NotImplementedError("Open-Meteo forecast support is not built yet")
 
 
 def _raise_for_error_status(response: httpx.Response) -> None:
