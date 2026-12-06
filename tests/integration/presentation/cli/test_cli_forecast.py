@@ -266,7 +266,7 @@ class TestErrorMapping:
 class TestContainerClosing:
     """The container's resources are released after every command."""
 
-    def test_closes_the_container_after_printing_the_forecast(self, run_cli, container):
+    def test_closes_the_container_after_a_successful_forecast(self, run_cli, container):
         run_cli(["forecast", "Atlantis"])
 
         container.aclose.assert_awaited_once()
