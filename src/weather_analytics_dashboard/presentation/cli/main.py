@@ -18,7 +18,12 @@ from weather_analytics_dashboard.config.constants import (
     MAX_FORECAST_DAYS,
     MIN_FORECAST_DAYS,
 )
-from weather_analytics_dashboard.domain import ForecastData, WeatherData
+from weather_analytics_dashboard.domain import (
+    DailyForecast,
+    ForecastData,
+    ResolvedLocation,
+    WeatherData,
+)
 from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
@@ -49,7 +54,9 @@ _EXIT_CODES_HELP = "\b\nExit codes:\n  0  success\n" + "".join(
     for code, exit_code in sorted(EXIT_CODES.items(), key=lambda item: item[1])
 )
 
-# Wide enough for a negative temperature with one decimal (-12.3) and a space.
+# Forecast table: an ISO date, then temperatures wide enough for a negative value
+# with one decimal (-12.3) and a space.
+_DATE_COLUMN_WIDTH = len("2026-12-06")
 _TEMPERATURE_COLUMN_WIDTH = 6
 
 
@@ -104,6 +111,25 @@ async def _get_forecast(
         await container.aclose()
 
 
+def _format_place(place: ResolvedLocation) -> str:
+    parts = (place.name, place.region, place.country_code)
+    return ", ".join(part for part in parts if part)
+
+
+def _format_forecast_table(daily_forecasts: list[DailyForecast]) -> list[str]:
+    width = _TEMPERATURE_COLUMN_WIDTH
+    header = (
+        f"{'Date':<{_DATE_COLUMN_WIDTH}}  "
+        f"{'Min':>{width}} {'Max':>{width}} {'Avg':>{width}} (°C)"
+    )
+    rows = [
+        f"{day.date}  {day.min_temperature:>{width}.1f} "
+        f"{day.max_temperature:>{width}.1f} {day.avg_temperature:>{width}.1f}"
+        for day in daily_forecasts
+    ]
+    return [header, *rows]
+
+
 def _fail(exc: Exception) -> NoReturn:
     click.echo(f"Error: {error_message_for(exc)}", err=True)
     raise click.exceptions.Exit(EXIT_CODES[error_code_for(exc)])
@@ -143,9 +169,7 @@ def now(container: Container | None, location: str, country_code: str | None) ->
     except Exception as exc:
         logger.exception("Unexpected error while running the command")
         _fail(exc)
-    place = weather.resolved_location
-    parts = (place.name, place.region, place.country_code)
-    click.echo(", ".join(part for part in parts if part))
+    click.echo(_format_place(weather.resolved_location))
     click.echo(f"Temperature: {weather.temperature} °C")
     click.echo(f"Time: {weather.timestamp:%Y-%m-%d %H:%M} UTC")
 
@@ -189,13 +213,6 @@ def forecast(
     except Exception as exc:
         logger.exception("Unexpected error while running the command")
         _fail(exc)
-    place = result.resolved_location
-    parts = (place.name, place.region, place.country_code)
-    click.echo(", ".join(part for part in parts if part))
-    width = _TEMPERATURE_COLUMN_WIDTH
-    click.echo(f"{'Date':<10}  {'Min':>{width}} {'Max':>{width}} {'Avg':>{width}} (°C)")
-    for day in result.daily_forecasts:
-        click.echo(
-            f"{day.date}  {day.min_temperature:>{width}.1f} "
-            f"{day.max_temperature:>{width}.1f} {day.avg_temperature:>{width}.1f}"
-        )
+    click.echo(_format_place(result.resolved_location))
+    for line in _format_forecast_table(result.daily_forecasts):
+        click.echo(line)
