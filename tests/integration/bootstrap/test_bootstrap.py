@@ -10,7 +10,10 @@ We explicitly avoid testing:
 import httpx
 import pytest
 
-from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.application import (
+    GetCurrentWeatherService,
+    GetForecastWeatherService,
+)
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.infrastructure.weather_providers import (
@@ -105,6 +108,14 @@ class TestWiring:
 
         assert isinstance(
             container.get_current_weather_service, GetCurrentWeatherService
+        )
+
+    def test_container_holds_get_forecast_weather_service(self, settings):
+        """bootstrap() should build the forecast use case."""
+        container = bootstrap(settings=settings)
+
+        assert isinstance(
+            container.get_forecast_weather_service, GetForecastWeatherService
         )
 
     async def test_lookup_goes_through_geocoding_then_weather_urls_from_settings(

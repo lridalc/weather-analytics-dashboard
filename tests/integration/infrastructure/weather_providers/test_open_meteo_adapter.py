@@ -2,16 +2,19 @@
 
 Response shapes mirror the real Open-Meteo forecast API, checked on 2026-11-22: the
 weather lives in a "current" object and its "time" has no timezone (UTC by default).
+The daily forecast, checked on 2026-12-06, comes as parallel lists in a "daily"
+object, with dates as YYYY-MM-DD in the location's timezone, starting today.
 Geocoding is replaced by a fake: GeocodingService has its own tests.
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
 
 from weather_analytics_dashboard.domain import (
+    DailyForecast,
     LocationNotFoundError,
     ResolvedLocation,
     WeatherProviderInvalidRequestError,
@@ -41,6 +44,18 @@ FORECAST_RESPONSE = {
     "longitude": -3.6793447,
     "current": CURRENT_BLOCK,
 }
+DAILY_BLOCK = {
+    "time": ["2026-12-06", "2026-12-07"],
+    "temperature_2m_min": [3.2, 1.1],
+    "temperature_2m_max": [12.6, 12.2],
+    "temperature_2m_mean": [7.7, 5.6],
+}
+DAILY_FORECAST_RESPONSE = {
+    "latitude": 40.4,
+    "longitude": -3.7,
+    "timezone": "Europe/Madrid",
+    "daily": DAILY_BLOCK,
+}
 # Every error GeocodingService can raise: an except clause aimed at one concrete
 # type would slip past a test that only used their common base class.
 GEOCODING_ERRORS = [
@@ -59,6 +74,14 @@ def forecast_response_with_temperature(temperature: object) -> dict[str, object]
     return {
         **FORECAST_RESPONSE,
         "current": {**CURRENT_BLOCK, "temperature_2m": temperature},
+    }
+
+
+def daily_response_with(variable: str, values: object) -> dict[str, object]:
+    """Return DAILY_FORECAST_RESPONSE with one daily variable replaced."""
+    return {
+        **DAILY_FORECAST_RESPONSE,
+        "daily": {**DAILY_BLOCK, variable: values},
     }
 
 
@@ -103,6 +126,20 @@ def adapter(http_client, geocoding):
         http_client=http_client,
         base_url=BASE_URL,
         geocoding_service=geocoding,
+    )
+
+
+@pytest.fixture(params=["current", "forecast"])
+def fetch_weather(request):
+    """Call one of the adapter's methods; tests that use it run once per method.
+
+    Both send the same kind of request to the weather API, so they must resolve
+    the location and translate failures the same way.
+    """
+    if request.param == "current":
+        return lambda adapter, location="Madrid": adapter.get_current_weather(location)
+    return lambda adapter, location="Madrid": adapter.get_forecast_weather(
+        location, days=3
     )
 
 
@@ -209,7 +246,7 @@ class TestLocationResolution:
 
     @pytest.mark.parametrize("error", GEOCODING_ERRORS)
     async def test_propagates_geocoding_error_unchanged(
-        self, http_client, httpx_mock, error
+        self, http_client, httpx_mock, error, fetch_weather
     ):
         adapter = OpenMeteoAdapter(
             http_client=http_client,
@@ -218,13 +255,13 @@ class TestLocationResolution:
         )
 
         with pytest.raises(type(error)) as exc_info:
-            await adapter.get_current_weather("Atlantis")
+            await fetch_weather(adapter, "Atlantis")
 
         assert exc_info.value is error
 
     @pytest.mark.parametrize("error", GEOCODING_ERRORS)
     async def test_does_not_request_forecast_when_geocoding_fails(
-        self, http_client, httpx_mock, error
+        self, http_client, httpx_mock, error, fetch_weather
     ):
         adapter = OpenMeteoAdapter(
             http_client=http_client,
@@ -233,7 +270,7 @@ class TestLocationResolution:
         )
 
         with pytest.raises(type(error)):
-            await adapter.get_current_weather("Atlantis")
+            await fetch_weather(adapter, "Atlantis")
 
         assert httpx_mock.get_requests() == []
 
@@ -242,40 +279,40 @@ class TestErrorTranslation:
     """Translation of HTTP and transport failures to domain exceptions."""
 
     async def test_rate_limit_response_raises_rate_limit_error(
-        self, adapter, httpx_mock
+        self, adapter, httpx_mock, fetch_weather
     ):
         httpx_mock.add_response(status_code=429)
 
         with pytest.raises(WeatherProviderRateLimitError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [400, 401, 404])
     async def test_client_error_raises_invalid_request_error(
-        self, adapter, httpx_mock, status_code
+        self, adapter, httpx_mock, status_code, fetch_weather
     ):
         httpx_mock.add_response(status_code=status_code)
 
         with pytest.raises(WeatherProviderInvalidRequestError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [500, 503])
     async def test_server_error_raises_unavailable_error(
-        self, adapter, httpx_mock, status_code
+        self, adapter, httpx_mock, status_code, fetch_weather
     ):
         httpx_mock.add_response(status_code=status_code)
 
         with pytest.raises(WeatherProviderUnavailableError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [301, 302])
     async def test_redirect_raises_invalid_response_error(
-        self, adapter, httpx_mock, status_code
+        self, adapter, httpx_mock, status_code, fetch_weather
     ):
         # A valid body proves the adapter does not read a redirect.
         httpx_mock.add_response(status_code=status_code, json=FORECAST_RESPONSE)
 
         with pytest.raises(WeatherProviderInvalidResponseError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize(
         "transport_error",
@@ -287,12 +324,12 @@ class TestErrorTranslation:
         ids=["connect_timeout", "read_timeout", "connect_error"],
     )
     async def test_transport_failure_raises_unavailable_without_retrying(
-        self, adapter, httpx_mock, transport_error
+        self, adapter, httpx_mock, transport_error, fetch_weather
     ):
         httpx_mock.add_exception(transport_error)
 
         with pytest.raises(WeatherProviderUnavailableError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
         assert len(httpx_mock.get_requests()) == 1
 
@@ -306,30 +343,30 @@ class TestMalformedResponse:
         ids=["html_page", "invalid_utf8"],
     )
     async def test_non_json_body_raises_invalid_response_error(
-        self, adapter, httpx_mock, body
+        self, adapter, httpx_mock, body, fetch_weather
     ):
         httpx_mock.add_response(content=body)
 
         with pytest.raises(WeatherProviderInvalidResponseError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     async def test_undecodable_body_raises_invalid_response_error(
-        self, adapter, httpx_mock
+        self, adapter, httpx_mock, fetch_weather
     ):
         """A body that does not match its Content-Encoding is a malformed response."""
         httpx_mock.add_response(headers={"Content-Encoding": "gzip"}, content=b"{}")
 
         with pytest.raises(WeatherProviderInvalidResponseError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize("payload", [[], "sunny"], ids=["json_list", "json_string"])
     async def test_payload_not_an_object_raises_invalid_response_error(
-        self, adapter, httpx_mock, payload
+        self, adapter, httpx_mock, payload, fetch_weather
     ):
         httpx_mock.add_response(json=payload)
 
         with pytest.raises(WeatherProviderInvalidResponseError):
-            await adapter.get_current_weather("Madrid")
+            await fetch_weather(adapter)
 
     @pytest.mark.parametrize(
         "payload",
@@ -411,3 +448,151 @@ class TestMalformedResponse:
 
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
+
+
+class TestGetForecastWeather:
+    """Successful daily forecast lookup."""
+
+    async def test_returns_one_daily_forecast_per_day(self, adapter, httpx_mock):
+        httpx_mock.add_response(json=DAILY_FORECAST_RESPONSE)
+
+        forecast = await adapter.get_forecast_weather("Madrid", days=2)
+
+        assert forecast.daily_forecasts == [
+            DailyForecast(
+                date=date(2026, 12, 6),
+                min_temperature=3.2,
+                max_temperature=12.6,
+                avg_temperature=7.7,
+            ),
+            DailyForecast(
+                date=date(2026, 12, 7),
+                min_temperature=1.1,
+                max_temperature=12.2,
+                avg_temperature=5.6,
+            ),
+        ]
+
+    async def test_keeps_location_name_and_returns_resolved_location(
+        self, adapter, httpx_mock
+    ):
+        httpx_mock.add_response(json=DAILY_FORECAST_RESPONSE)
+        location = "  san Sebastián "
+
+        forecast = await adapter.get_forecast_weather(location, days=2)
+
+        assert forecast.location == location
+        assert forecast.resolved_location == MADRID_RESULT.resolved_location
+
+    async def test_requests_daily_forecast_for_geocoded_coordinates(
+        self, adapter, httpx_mock
+    ):
+        httpx_mock.add_response(json=DAILY_FORECAST_RESPONSE)
+
+        await adapter.get_forecast_weather("Madrid", days=2)
+
+        request = httpx_mock.get_request()
+        assert request.url.path == "/v1/forecast"
+        assert dict(request.url.params) == {
+            "latitude": str(MADRID_COORDINATES.latitude),
+            "longitude": str(MADRID_COORDINATES.longitude),
+            "daily": "temperature_2m_min,temperature_2m_max,temperature_2m_mean",
+            # Daily boundaries follow the location's timezone, not UTC.
+            "timezone": "auto",
+            "forecast_days": "2",
+        }
+
+    async def test_passes_country_code_to_geocoding(
+        self, adapter, geocoding, httpx_mock
+    ):
+        httpx_mock.add_response(json=DAILY_FORECAST_RESPONSE)
+
+        await adapter.get_forecast_weather("Madrid", days=2, country_code="ES")
+
+        assert geocoding.country_codes == ["ES"]
+
+
+class TestMalformedDailyForecast:
+    """Validation of the external daily forecast payload."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"latitude": 40.4, "longitude": -3.7},
+            {**DAILY_FORECAST_RESPONSE, "daily": None},
+            {**DAILY_FORECAST_RESPONSE, "daily": [DAILY_BLOCK]},
+        ],
+        ids=["missing", "null", "list"],
+    )
+    async def test_invalid_daily_block_raises_invalid_response_error(
+        self, adapter, httpx_mock, payload
+    ):
+        httpx_mock.add_response(json=payload)
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
+
+    @pytest.mark.parametrize("variable", DAILY_BLOCK)
+    async def test_missing_daily_variable_raises_invalid_response_error(
+        self, adapter, httpx_mock, variable
+    ):
+        daily = {
+            name: values for name, values in DAILY_BLOCK.items() if name != variable
+        }
+        httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
+
+    @pytest.mark.parametrize("value", [None, "3.2"], ids=["null", "text"])
+    @pytest.mark.parametrize("variable", DAILY_BLOCK)
+    async def test_non_list_daily_variable_raises_invalid_response_error(
+        self, adapter, httpx_mock, variable, value
+    ):
+        httpx_mock.add_response(json=daily_response_with(variable, value))
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
+
+    @pytest.mark.parametrize("variable", DAILY_BLOCK)
+    async def test_lists_of_different_lengths_raise_invalid_response_error(
+        self, adapter, httpx_mock, variable
+    ):
+        """zip would silently drop the days beyond the shortest list."""
+        shorter = DAILY_BLOCK[variable][:1]
+        httpx_mock.add_response(json=daily_response_with(variable, shorter))
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
+
+    @pytest.mark.parametrize(
+        "temperature",
+        [None, "3.2", True, float("nan"), float("inf"), 10**400],
+        ids=["null", "numeric_text", "boolean", "nan", "infinity", "huge_integer"],
+    )
+    @pytest.mark.parametrize(
+        "variable",
+        ["temperature_2m_min", "temperature_2m_max", "temperature_2m_mean"],
+    )
+    async def test_invalid_temperature_raises_invalid_response_error(
+        self, adapter, httpx_mock, variable, temperature
+    ):
+        # json.dumps writes NaN and Infinity, which pytest-httpx refuses in json=.
+        payload = daily_response_with(variable, [DAILY_BLOCK[variable][0], temperature])
+        httpx_mock.add_response(content=json.dumps(payload).encode())
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
+
+    @pytest.mark.parametrize(
+        "day",
+        [None, "06/12/2026", "2026-12-06T00:00", 20261206],
+        ids=["null", "day_first_text", "datetime_text", "number"],
+    )
+    async def test_invalid_date_raises_invalid_response_error(
+        self, adapter, httpx_mock, day
+    ):
+        httpx_mock.add_response(json=daily_response_with("time", ["2026-12-06", day]))
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=2)
