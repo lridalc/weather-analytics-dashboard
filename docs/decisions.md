@@ -76,6 +76,7 @@ Each ADR follows this structure:
 | ADR-027 | External       | Location disambiguation          | Country filter + resolved location | [🔗](#adr-027-location-disambiguation-country-filter-and-resolved-location) |
 | ADR-028 | Error Handling | Error mapping location           | Presentation layer                 | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | ADR-029 | External       | Daily forecast                   | Local days, 1-16 range             | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| ADR-030 | External       | Forecast days without data       | Trailing empty days left out       | [🔗](#adr-030-forecast-days-without-data-left-out) |
 
 ---
 
@@ -1487,7 +1488,7 @@ When the service limits each client separately (then 429 with `RATE_LIMITED`), w
 
 ### Status
 
-Accepted.
+Accepted. Amended by [ADR-030](#adr-030-forecast-days-without-data-left-out) (days the provider has no data for).
 
 ### Context
 
@@ -1540,6 +1541,44 @@ Three choices were open: where a day starts and ends, how the domain models a mu
 ### When to Revisit
 
 If a second provider with a different day range is added, or if users need hourly forecasts or a start date other than today.
+
+---
+
+## ADR-030: Forecast Days Without Data Left Out
+
+### Status
+
+Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range).
+
+### Context
+
+ADR-029 lets the adapter reject any `null` in Open-Meteo's daily lists. Calls to the real API on 2026-12-06 with `forecast_days=16` and `timezone=auto` showed that the last local day comes with its date and every value `null` for Honolulu, Anchorage, Pago Pago, Los Angeles and Kiritimati, but not for Pamplona, Tokyo or New York: that day reaches past the forecast model's horizon. Rejecting it made every 16-day forecast for those places fail with `EXTERNAL_API_ERROR`.
+
+### Decision
+
+The adapter leaves out the last days whose minimum, maximum and mean are all `null`, so a forecast may hold fewer days than requested. Any other `null`, a partial day or an empty day before a day with data, is still a malformed response, and so is a forecast left with no day at all.
+
+### Rationale
+
+- A day the provider cannot forecast yet is missing data, not a broken response; failing the other fifteen days helps nobody
+- Only trailing, fully empty days match the cause (the model's horizon), so the check stays strict for everything else
+- Returning fewer days keeps every value a real number: no `null` reaches the domain, the API or the CLI table
+
+### Consequences
+
+**Positive:**
+
+- 16-day forecasts work for every location
+- The response shape and the domain model do not change
+
+**Negative:**
+
+- A caller cannot assume that `daily_forecasts` has exactly `days` entries
+- The cut is silent: the response does not say why a day is missing
+
+### When to Revisit
+
+If users need to know that a day was dropped, or if a provider marks missing values differently.
 
 ---
 

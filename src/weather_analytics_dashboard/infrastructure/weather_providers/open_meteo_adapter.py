@@ -114,7 +114,8 @@ class OpenMeteoAdapter:
                 or None to search everywhere.
 
         Returns:
-            ForecastData: One daily forecast per day returned by the API.
+            ForecastData: One daily forecast per day returned by the API, without
+                the last days if they come with no values at all.
 
         Raises:
             LocationNotFoundError: Geocoding found no match for the location.
@@ -221,6 +222,17 @@ def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
         raise WeatherProviderInvalidResponseError(
             'Weather API "daily" lists have different lengths'
         )
+    # The last local day may reach past the model's horizon and come with no values
+    # at all: it is left out. A null anywhere else is still a malformed response.
+    kept = len(days)
+    while kept and all(
+        values[kept - 1] is None for values in (minimums, maximums, means)
+    ):
+        kept -= 1
+    if not kept:
+        raise WeatherProviderInvalidResponseError(
+            'Weather API "daily" has no day with data'
+        )
     return [
         DailyForecast(
             date=_to_date(day),
@@ -229,7 +241,7 @@ def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
             avg_temperature=_to_temperature(mean, _MEAN_TEMPERATURE_VARIABLE),
         )
         for day, minimum, maximum, mean in zip(
-            days, minimums, maximums, means, strict=True
+            days[:kept], minimums[:kept], maximums[:kept], means[:kept], strict=True
         )
     ]
 

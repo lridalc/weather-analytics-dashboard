@@ -452,7 +452,7 @@ GET /weather/current?location=London&country_code=GB
 GET /weather/forecast?location=London&country_code=GB&days=2
 ```
 
-`days` is optional: 1 to 16, 5 by default. The first day is today, and dates follow the location's local time. `country_code` works as in Current Weather.
+`days` is optional: 1 to 16, 5 by default. The first day is today, and dates follow the location's local time. The last day may be missing when the provider has no data for it yet: west of Europe and in the far Pacific, the 16th local day reaches past the forecast model's horizon. `country_code` works as in Current Weather.
 
 ```json
 {
