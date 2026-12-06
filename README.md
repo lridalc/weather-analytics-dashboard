@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice (`/weather/forecast`) in progress: domain model and use case done.
+> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice (`/weather/forecast`) in progress: domain model, use case and Open-Meteo adapter done.
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -118,7 +118,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 - [x] Forecast domain model
 - [x] Forecast use case implementation
-- [ ] Open-Meteo adapter extension for forecasts
+- [x] Open-Meteo adapter extension for forecasts
 - [ ] `/weather/forecast` endpoint with error mapping
 - [ ] CLI: `weather forecast <location> --days N`
 
