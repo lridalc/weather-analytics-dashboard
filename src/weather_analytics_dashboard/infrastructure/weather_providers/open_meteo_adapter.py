@@ -1,11 +1,12 @@
 """Open-Meteo implementation of the weather provider port."""
 
 import math
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 
 from weather_analytics_dashboard.domain import (
+    DailyForecast,
     ForecastData,
     WeatherData,
     WeatherProviderInvalidRequestError,
@@ -16,10 +17,18 @@ from weather_analytics_dashboard.domain import (
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
 
 _TEMPERATURE_VARIABLE = "temperature_2m"
+_MIN_TEMPERATURE_VARIABLE = "temperature_2m_min"
+_MAX_TEMPERATURE_VARIABLE = "temperature_2m_max"
+_MEAN_TEMPERATURE_VARIABLE = "temperature_2m_mean"
+_DAILY_VARIABLES = (
+    _MIN_TEMPERATURE_VARIABLE,
+    _MAX_TEMPERATURE_VARIABLE,
+    _MEAN_TEMPERATURE_VARIABLE,
+)
 
 
 class OpenMeteoAdapter:
-    """Fetches current weather from Open-Meteo, implementing WeatherProviderPort.
+    """Fetches weather from Open-Meteo, implementing WeatherProviderPort.
 
     The domain only knows location names, so the adapter resolves them through the
     shared GeocodingService: it asks for the weather at the coordinates found and
@@ -72,15 +81,83 @@ class OpenMeteoAdapter:
                 "current" block).
         """
         geocoded = await self._geocoding_service.resolve(location, country_code)
+        payload = await self._fetch(
+            {
+                "latitude": geocoded.coordinates.latitude,
+                "longitude": geocoded.coordinates.longitude,
+                "current": _TEMPERATURE_VARIABLE,
+            }
+        )
+        current = _block(payload, "current")
+        return WeatherData(
+            location=location,
+            resolved_location=geocoded.resolved_location,
+            temperature=_to_temperature(
+                current.get(_TEMPERATURE_VARIABLE), _TEMPERATURE_VARIABLE
+            ),
+            timestamp=_read_time(current),
+        )
+
+    async def get_forecast_weather(
+        self, location: str, days: int, country_code: str | None = None
+    ) -> ForecastData:
+        """Get the daily forecast for a location.
+
+        Days follow the location's local time, starting today. Geocoding errors
+        pass through unchanged; weather API errors are translated here into the
+        same domain exceptions.
+
+        Args:
+            location: City or location name (e.g., "Madrid").
+            days: Number of days to forecast, passed to the API unchecked.
+            country_code: ISO-3166-1 alpha-2 code passed to the geocoding search,
+                or None to search everywhere.
+
+        Returns:
+            ForecastData: One daily forecast per day returned by the API.
+
+        Raises:
+            LocationNotFoundError: Geocoding found no match for the location.
+            WeatherProviderRateLimitError: Either API answered HTTP 429.
+            WeatherProviderInvalidRequestError: Either API rejected the request
+                with another 4xx (such as a number of days out of range).
+            WeatherProviderUnavailableError: Either API failed with a 5xx or could
+                not be reached; there are no retries.
+            WeatherProviderInvalidResponseError: Either API answered a redirect or
+                an unusable body (from the weather API, one without a valid
+                "daily" block).
+        """
+        geocoded = await self._geocoding_service.resolve(location, country_code)
+        payload = await self._fetch(
+            {
+                "latitude": geocoded.coordinates.latitude,
+                "longitude": geocoded.coordinates.longitude,
+                "daily": ",".join(_DAILY_VARIABLES),
+                # Daily boundaries follow the location's timezone, not UTC.
+                "timezone": "auto",
+                "forecast_days": days,
+            }
+        )
+        return ForecastData(
+            location=location,
+            resolved_location=geocoded.resolved_location,
+            daily_forecasts=_read_daily_forecasts(_block(payload, "daily")),
+        )
+
+    async def _fetch(self, params: dict[str, float | str]) -> object:
+        """Request the weather API and return its decoded body, still unchecked.
+
+        Raises:
+            WeatherProviderRateLimitError: The API answered HTTP 429.
+            WeatherProviderInvalidRequestError: The API rejected the request with
+                another 4xx.
+            WeatherProviderUnavailableError: The API failed with a 5xx or could
+                not be reached.
+            WeatherProviderInvalidResponseError: The API answered a redirect or a
+                body that is not JSON.
+        """
         try:
-            response = await self._http_client.get(
-                self._forecast_url,
-                params={
-                    "latitude": geocoded.coordinates.latitude,
-                    "longitude": geocoded.coordinates.longitude,
-                    "current": _TEMPERATURE_VARIABLE,
-                },
-            )
+            response = await self._http_client.get(self._forecast_url, params=params)
         except httpx.TransportError as error:
             raise WeatherProviderUnavailableError(
                 f"Weather API unreachable: {type(error).__name__}"
@@ -90,23 +167,7 @@ class OpenMeteoAdapter:
                 f"Weather API returned an undecodable body: {type(error).__name__}"
             ) from error
         _raise_for_error_status(response)
-        current = _current_block(_decode_json(response))
-        return WeatherData(
-            location=location,
-            resolved_location=geocoded.resolved_location,
-            temperature=_read_temperature(current),
-            timestamp=_read_time(current),
-        )
-
-    async def get_forecast_weather(
-        self, location: str, days: int, country_code: str | None = None
-    ) -> ForecastData:
-        """Placeholder so the adapter keeps satisfying WeatherProviderPort.
-
-        Raises:
-            NotImplementedError: Always; Open-Meteo forecast support is not built yet.
-        """
-        raise NotImplementedError("Open-Meteo forecast support is not built yet")
+        return _decode_json(response)
 
 
 def _raise_for_error_status(response: httpx.Response) -> None:
@@ -137,37 +198,82 @@ def _decode_json(response: httpx.Response) -> object:
         ) from error
 
 
-def _current_block(payload: object) -> dict[str, object]:
-    """Extract the "current" object that holds the requested variables."""
+def _block(payload: object, name: str) -> dict[str, object]:
+    """Extract the named object ("current" or "daily") that holds the variables."""
     if not isinstance(payload, dict):
         raise WeatherProviderInvalidResponseError(
             "Weather API payload is not a JSON object"
         )
-    current = payload.get("current")
-    if not isinstance(current, dict):
+    block = payload.get(name)
+    if not isinstance(block, dict):
         raise WeatherProviderInvalidResponseError(
-            'Weather API payload has no "current" object'
+            f'Weather API payload has no "{name}" object'
         )
-    return current
+    return block
 
 
-def _read_temperature(current: dict[str, object]) -> float:
-    """Read the temperature, which must be a finite JSON number."""
-    value = current.get(_TEMPERATURE_VARIABLE)
+def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
+    """Pair the parallel lists of the "daily" block into one forecast per day."""
+    days = _daily_list(daily, "time")
+    minimums, maximums, means = (_daily_list(daily, name) for name in _DAILY_VARIABLES)
+    # zip would stop at the shortest list and silently drop days.
+    if not len(days) == len(minimums) == len(maximums) == len(means):
+        raise WeatherProviderInvalidResponseError(
+            'Weather API "daily" lists have different lengths'
+        )
+    return [
+        DailyForecast(
+            date=_to_date(day),
+            min_temperature=_to_temperature(minimum, _MIN_TEMPERATURE_VARIABLE),
+            max_temperature=_to_temperature(maximum, _MAX_TEMPERATURE_VARIABLE),
+            avg_temperature=_to_temperature(mean, _MEAN_TEMPERATURE_VARIABLE),
+        )
+        for day, minimum, maximum, mean in zip(
+            days, minimums, maximums, means, strict=True
+        )
+    ]
+
+
+def _daily_list(daily: dict[str, object], name: str) -> list[object]:
+    """Extract one of the parallel lists of the "daily" block."""
+    values = daily.get(name)
+    if not isinstance(values, list):
+        raise WeatherProviderInvalidResponseError(
+            f'Weather API "daily" has no "{name}" list'
+        )
+    return values
+
+
+def _to_date(value: object) -> date:
+    """Check that a daily "time" value is an ISO 8601 date (YYYY-MM-DD)."""
+    if not isinstance(value, str):
+        raise WeatherProviderInvalidResponseError(
+            'Weather API "daily" has a "time" that is not text'
+        )
+    try:
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise WeatherProviderInvalidResponseError(
+            f'Weather API "daily" time is not an ISO 8601 date: {value!r}'
+        ) from error
+
+
+def _to_temperature(value: object, variable: str) -> float:
+    """Check that a value of the named variable is a finite JSON number."""
     # bool is a subclass of int in Python, so a JSON true would pass as 1 otherwise.
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise WeatherProviderInvalidResponseError(
-            f'Weather API "current" has no numeric "{_TEMPERATURE_VARIABLE}"'
+            f'Weather API "{variable}" is not a number'
         )
     try:
         temperature = float(value)
     except OverflowError as error:  # JSON integers have no size limit
         raise WeatherProviderInvalidResponseError(
-            f'Weather API "{_TEMPERATURE_VARIABLE}" is out of range'
+            f'Weather API "{variable}" is out of range'
         ) from error
     if not math.isfinite(temperature):
         raise WeatherProviderInvalidResponseError(
-            f'Weather API "{_TEMPERATURE_VARIABLE}" is not finite'
+            f'Weather API "{variable}" is not finite'
         )
     return temperature
 
