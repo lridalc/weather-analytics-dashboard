@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice in progress: `/weather/forecast` endpoint done; `weather forecast` CLI command next.
+> 🚧 **PROJECT STATUS:** v0.2.0 released: current weather through the API (`/weather/current`) and the CLI (`weather now`). Forecast slice done (`/weather/forecast` and `weather forecast`); release v0.3.0 next.
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -120,7 +120,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] Forecast use case implementation
 - [x] Open-Meteo adapter extension for forecasts
 - [x] `/weather/forecast` endpoint with error mapping
-- [ ] CLI: `weather forecast <location> --days N`
+- [x] CLI: `weather forecast <location> --days N`
 
 ---
 
@@ -211,7 +211,17 @@ weather history Tokyo
 
 Same business logic as API → different interface: the same input rules, the same error codes and the same messages.
 
-`weather now` prints the place found, the temperature and the time (UTC) on stdout. Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by `weather now --help`):
+`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default):
+
+```text
+$ weather forecast Pamplona --country-code ES --days 2
+Pamplona, Navarre, ES
+Date           Min    Max    Avg (°C)
+2026-12-06     3.2   12.6    7.7
+2026-12-07     1.1   12.2    5.6
+```
+
+Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by each command's `--help`):
 
 | Exit code | Error code           |
 | :-------: | -------------------- |

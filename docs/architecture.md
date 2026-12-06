@@ -306,7 +306,7 @@ The error code is an interface concern, like the HTTP status, so it is decided a
 
 Infrastructure failures never leak to clients: provider and internal errors carry generic messages, and the details go only to the logs. The same error taxonomy is applied consistently across all three interfaces.
 
-Input validation follows the same pattern. The rules for a location and a country code (trimming, length limits, two-letter format, upper case) live in a single presentation module shared by the three interfaces. Each rule returns the normalized value or raises an error with the message for the user, and each interface only turns that error into its own kind of rejection (an `INVALID_INPUT` response for the API, a usage error with exit code 2 for the CLI), so the three interfaces accept the same input and explain a rejection with the same words.
+Input validation follows the same pattern. The rules for a location, a country code and a number of forecast days (trimming, length limits, two-letter format, upper case, a whole number within the provider's range) live in a single presentation module shared by the three interfaces. Each rule returns the normalized value or raises an error with the message for the user, and each interface only turns that error into its own kind of rejection (an `INVALID_INPUT` response for the API, a usage error with exit code 2 for the CLI), so the three interfaces accept the same input and explain a rejection with the same words.
 
 ---
 
