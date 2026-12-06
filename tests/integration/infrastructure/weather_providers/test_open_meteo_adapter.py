@@ -3,7 +3,9 @@
 Response shapes mirror the real Open-Meteo forecast API, checked on 2026-11-22: the
 weather lives in a "current" object and its "time" has no timezone (UTC by default).
 The daily forecast, checked on 2026-12-06, comes as parallel lists in a "daily"
-object, with dates as YYYY-MM-DD in the location's timezone, starting today.
+object, with dates as YYYY-MM-DD in the location's timezone, starting today. Its
+last local day may reach past the model's horizon and come with every value null
+(seen with forecast_days=16 for Honolulu, Los Angeles and Kiritimati).
 Geocoding is replaced by a fake: GeocodingService has its own tests.
 """
 
@@ -75,6 +77,15 @@ def forecast_response_with_temperature(temperature: object) -> dict[str, object]
         **FORECAST_RESPONSE,
         "current": {**CURRENT_BLOCK, "temperature_2m": temperature},
     }
+
+
+# A third day past the model's horizon: Open-Meteo lists its date with no values.
+DAILY_BLOCK_WITH_DAY_WITHOUT_DATA = {
+    "time": ["2026-12-06", "2026-12-07", "2026-12-08"],
+    "temperature_2m_min": [3.2, 1.1, None],
+    "temperature_2m_max": [12.6, 12.2, None],
+    "temperature_2m_mean": [7.7, 5.6, None],
+}
 
 
 def daily_response_with(variable: str, values: object) -> dict[str, object]:
@@ -473,6 +484,21 @@ class TestGetForecastWeather:
             ),
         ]
 
+    async def test_drops_trailing_day_without_data(self, adapter, httpx_mock):
+        httpx_mock.add_response(
+            json={
+                **DAILY_FORECAST_RESPONSE,
+                "daily": DAILY_BLOCK_WITH_DAY_WITHOUT_DATA,
+            }
+        )
+
+        forecast = await adapter.get_forecast_weather("Madrid", days=3)
+
+        assert [day.date for day in forecast.daily_forecasts] == [
+            date(2026, 12, 6),
+            date(2026, 12, 7),
+        ]
+
     async def test_keeps_location_name_and_returns_resolved_location(
         self, adapter, httpx_mock
     ):
@@ -583,6 +609,31 @@ class TestMalformedDailyForecast:
 
         with pytest.raises(WeatherProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
+
+    async def test_day_without_data_before_the_last_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        """Only the end of the forecast can be past the model's horizon."""
+        daily = {
+            name: list(reversed(values))
+            for name, values in DAILY_BLOCK_WITH_DAY_WITHOUT_DATA.items()
+        }
+        httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=3)
+
+    async def test_forecast_without_any_data_raises_invalid_response_error(
+        self, adapter, httpx_mock
+    ):
+        daily = {
+            name: values[-1:]
+            for name, values in DAILY_BLOCK_WITH_DAY_WITHOUT_DATA.items()
+        }
+        httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
+
+        with pytest.raises(WeatherProviderInvalidResponseError):
+            await adapter.get_forecast_weather("Madrid", days=1)
 
     @pytest.mark.parametrize(
         "day",
