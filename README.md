@@ -660,8 +660,7 @@ Removes cache files and temporary artifacts:
 
 ```bash
 make version                      # Show current version
-make release                      # Show release process steps
-make release VERSION=0.2.0        # Execute release (creates tag, pushes, syncs branches)
+make release VERSION=0.3.0        # Show the release steps (runs no git command)
 ```
 
 ---
