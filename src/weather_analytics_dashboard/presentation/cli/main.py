@@ -13,7 +13,12 @@ import click
 
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
-from weather_analytics_dashboard.domain import WeatherData
+from weather_analytics_dashboard.config.constants import (
+    DEFAULT_FORECAST_DAYS,
+    MAX_FORECAST_DAYS,
+    MIN_FORECAST_DAYS,
+)
+from weather_analytics_dashboard.domain import ForecastData, WeatherData
 from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
@@ -22,6 +27,7 @@ from weather_analytics_dashboard.presentation.errors import (
 )
 from weather_analytics_dashboard.presentation.validation import (
     normalize_country_code,
+    normalize_days,
     normalize_location,
 )
 
@@ -42,6 +48,9 @@ _EXIT_CODES_HELP = "\b\nExit codes:\n  0  success\n" + "".join(
     f"  {exit_code}  {code}\n"
     for code, exit_code in sorted(EXIT_CODES.items(), key=lambda item: item[1])
 )
+
+# Wide enough for a negative temperature with one decimal (-12.3) and a space.
+_TEMPERATURE_COLUMN_WIDTH = 6
 
 
 def _validate_location(
@@ -64,6 +73,13 @@ def _validate_country_code(
         raise click.BadParameter(str(exc)) from exc
 
 
+def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int:
+    try:
+        return normalize_days(days)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc)) from exc
+
+
 # The HTTP client is bound to the event loop that opened its connections, so the
 # query and the closing must run in the same asyncio.run.
 async def _get_weather(
@@ -72,6 +88,17 @@ async def _get_weather(
     try:
         return await container.get_current_weather_service.execute(
             location, country_code=country_code
+        )
+    finally:
+        await container.aclose()
+
+
+async def _get_forecast(
+    container: Container, location: str, days: int, country_code: str | None
+) -> ForecastData:
+    try:
+        return await container.get_forecast_weather_service.execute(
+            location, days, country_code=country_code
         )
     finally:
         await container.aclose()
@@ -121,3 +148,54 @@ def now(container: Container | None, location: str, country_code: str | None) ->
     click.echo(", ".join(part for part in parts if part))
     click.echo(f"Temperature: {weather.temperature} °C")
     click.echo(f"Time: {weather.timestamp:%Y-%m-%d %H:%M} UTC")
+
+
+@cli.command(epilog=_EXIT_CODES_HELP)
+@click.argument("location", callback=_validate_location)
+@click.option(
+    "--days",
+    # Read as text so that _validate_days, not click, rejects "abc" with the shared
+    # message; the help still says what to type.
+    type=str,
+    metavar="INTEGER",
+    default=str(DEFAULT_FORECAST_DAYS),
+    show_default=True,
+    callback=_validate_days,
+    help=f"Number of days to forecast, from {MIN_FORECAST_DAYS} to "
+    f"{MAX_FORECAST_DAYS}, starting today.",
+)
+@click.option(
+    "--country-code",
+    callback=_validate_country_code,
+    help="Two-letter ISO-3166-1 country code to narrow the search (e.g., ES).",
+)
+@click.pass_obj
+def forecast(
+    container: Container | None, location: str, days: int, country_code: str | None
+) -> None:
+    """Show the daily forecast for LOCATION."""
+    try:
+        # Built here, after click has validated the arguments, so a rejected
+        # command never opens the HTTP client. Tests hand in a double instead.
+        if container is None:
+            container = bootstrap()
+        result = asyncio.run(_get_forecast(container, location, days, country_code))
+    except DomainError as exc:
+        logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
+        _fail(exc)
+    except ConfigurationError as exc:
+        # get_settings() has already logged what is wrong; a traceback adds nothing.
+        _fail(exc)
+    except Exception as exc:
+        logger.exception("Unexpected error while running the command")
+        _fail(exc)
+    place = result.resolved_location
+    parts = (place.name, place.region, place.country_code)
+    click.echo(", ".join(part for part in parts if part))
+    width = _TEMPERATURE_COLUMN_WIDTH
+    click.echo(f"{'Date':<10}  {'Min':>{width}} {'Max':>{width}} {'Avg':>{width}} (°C)")
+    for day in result.daily_forecasts:
+        click.echo(
+            f"{day.date}  {day.min_temperature:>{width}.1f} "
+            f"{day.max_temperature:>{width}.1f} {day.avg_temperature:>{width}.1f}"
+        )
