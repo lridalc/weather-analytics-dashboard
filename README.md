@@ -70,8 +70,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | Version | Focus                                    | Status |
 | :-----: | ---------------------------------------- | :----: |
 | 0.1.0   | Foundation (`/health`)                   | ✅     |
-| 0.2.0   | Current Weather API (`/weather/current`) | 🚧     |
-| 0.3.0   | Forecast System (`/weather/forecast`)    | -      |
+| 0.2.0   | Current Weather API (`/weather/current`) | ✅     |
+| 0.3.0   | Forecast System (`/weather/forecast`)    | 🚧     |
 | 0.4.0   | History Persistence (`/weather/history`) | -      |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
@@ -116,8 +116,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### Forecast (Vertical Slice #2)
 
-- [ ] Forecast domain model
-- [ ] Forecast use case implementation
+- [x] Forecast domain model
+- [x] Forecast use case implementation
 - [ ] Open-Meteo adapter extension for forecasts
 - [ ] `/weather/forecast` endpoint with error mapping
 - [ ] CLI: `weather forecast <location> --days N`
