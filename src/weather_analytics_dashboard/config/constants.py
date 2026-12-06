@@ -19,6 +19,11 @@ DEFAULT_RETRY_INITIAL_WAIT_SECONDS = 1
 # Bounds abusive input; fits the longest real place name with a region (Bangkok's
 # ceremonial name is 188 characters).
 MAX_LOCATION_LENGTH = 256
+# Open-Meteo accepts 0 to 16 forecast days; a forecast of 0 days is empty, so the
+# minimum is 1.
+MIN_FORECAST_DAYS = 1
+MAX_FORECAST_DAYS = 16
+DEFAULT_FORECAST_DAYS = 5
 
 # Observability defaults
 type Environment = Literal["dev", "test", "prod"]

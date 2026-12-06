@@ -3,17 +3,23 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, status
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Field
 from pydantic_core import PydanticCustomError
 
-from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
+from weather_analytics_dashboard.config.constants import (
+    DEFAULT_FORECAST_DAYS,
+    MAX_FORECAST_DAYS,
+    MAX_LOCATION_LENGTH,
+    MIN_FORECAST_DAYS,
+)
 from weather_analytics_dashboard.presentation.validation import (
     normalize_country_code,
+    normalize_days,
     normalize_location,
 )
 
-from ..dependencies import CurrentWeatherServiceDep
-from ..schemas import CurrentWeatherResponse, ErrorResponse
+from ..dependencies import CurrentWeatherServiceDep, ForecastWeatherServiceDep
+from ..schemas import CurrentWeatherResponse, ErrorResponse, ForecastWeatherResponse
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -34,7 +40,15 @@ def _validate_country_code(country_code: str) -> str:
         raise PydanticCustomError("country_code", str(exc)) from exc
 
 
-# Pydantic cannot see inside the validator, so the limits are stated for /docs only.
+# FastAPI also runs the validator on the default, which is an int, not query text.
+def _validate_days(days: str | int) -> int:
+    try:
+        return normalize_days(str(days))
+    except ValueError as exc:
+        raise PydanticCustomError("days", str(exc)) from exc
+
+
+# Pydantic cannot see inside the validators, so the limits are stated for /docs only.
 LocationQuery = Annotated[
     str,
     AfterValidator(_validate_location),
@@ -42,6 +56,16 @@ LocationQuery = Annotated[
 ]
 
 CountryCodeQuery = Annotated[str, AfterValidator(_validate_country_code)]
+
+# Before, not after: the validator must see the raw text, or Pydantic's own int
+# parsing would reject "abc" with a different message.
+DaysQuery = Annotated[
+    int,
+    BeforeValidator(_validate_days),
+    Field(
+        json_schema_extra={"minimum": MIN_FORECAST_DAYS, "maximum": MAX_FORECAST_DAYS}
+    ),
+]
 
 
 # The errors this route really returns, so /docs shows them (see error_handlers.py).
@@ -91,3 +115,28 @@ async def get_current_weather(
     """
     weather = await service.execute(location, country_code=country_code)
     return CurrentWeatherResponse.model_validate(weather)
+
+
+@router.get(
+    "/forecast",
+    status_code=status.HTTP_200_OK,
+    response_model=ForecastWeatherResponse,
+    responses=_ERROR_RESPONSES,
+    summary="Daily forecast",
+    description="Returns the minimum, maximum and mean temperature of each day for a "
+    "location, starting today in the location's local time.",
+)
+async def get_forecast_weather(
+    location: LocationQuery,
+    service: ForecastWeatherServiceDep,
+    days: DaysQuery = DEFAULT_FORECAST_DAYS,
+    country_code: CountryCodeQuery | None = None,
+) -> ForecastWeatherResponse:
+    """Daily forecast endpoint.
+
+    Returns:
+        ForecastWeatherResponse: Requested location, place found and one entry per
+            day.
+    """
+    forecast = await service.execute(location, days, country_code=country_code)
+    return ForecastWeatherResponse.model_validate(forecast)
