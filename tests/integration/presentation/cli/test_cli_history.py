@@ -175,6 +175,23 @@ class TestWeatherHistoryCommand:
             == "2026-12-19 17:55  forecast  1 day, 2026-12-19"
         )
 
+    def test_says_0_days_for_a_saved_forecast_without_days(
+        self, run_cli, history_service
+    ):
+        # The provider never returns one, but the history may hold it, written by
+        # another version or by hand.
+        history_service.execute.return_value = (
+            HistoryEntry(
+                queried_at=datetime(2026, 12, 19, 17, 55, tzinfo=UTC),
+                result=make_forecast(PAMPLONA, 0),
+            ),
+        )
+
+        result = run_cli(["history", "Pamplona"])
+
+        assert result.exit_code == 0
+        assert result.stdout.splitlines()[2] == "2026-12-19 17:55  forecast  0 days"
+
     def test_prints_a_message_and_exits_with_0_when_there_are_no_saved_queries(
         self, run_cli, history_service
     ):

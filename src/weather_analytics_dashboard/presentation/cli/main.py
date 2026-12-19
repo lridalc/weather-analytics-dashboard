@@ -125,11 +125,15 @@ def _summarize(result: WeatherData | ForecastData) -> tuple[str, str]:
             _QUERY_TYPE_CURRENT,
             f"{result.temperature} °C at {result.timestamp:%Y-%m-%d %H:%M} UTC",
         )
-    first, last = result.daily_forecasts[0].date, result.daily_forecasts[-1].date
-    count = len(result.daily_forecasts)
-    if count == 1:
+    days = result.daily_forecasts
+    if not days:
+        # The provider never returns one, but a saved result may come from another
+        # version or be written by hand.
+        return _QUERY_TYPE_FORECAST, "0 days"
+    first, last = days[0].date, days[-1].date
+    if len(days) == 1:
         return _QUERY_TYPE_FORECAST, f"1 day, {first}"
-    return _QUERY_TYPE_FORECAST, f"{count} days, {first} to {last}"
+    return _QUERY_TYPE_FORECAST, f"{len(days)} days, {first} to {last}"
 
 
 def _format_history_table(entries: tuple[HistoryEntry, ...]) -> list[str]:
