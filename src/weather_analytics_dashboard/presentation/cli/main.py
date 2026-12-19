@@ -31,6 +31,7 @@ from weather_analytics_dashboard.presentation.errors import (
     error_message_for,
 )
 from weather_analytics_dashboard.presentation.validation import (
+    InvalidInputError,
     normalize_country_code,
     normalize_days,
     normalize_location,
@@ -65,7 +66,7 @@ def _validate_location(
 ) -> str:
     try:
         return normalize_location(location)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 
@@ -76,14 +77,14 @@ def _validate_country_code(
         return None
     try:
         return normalize_country_code(country_code)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 
 def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int:
     try:
         return normalize_days(days)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 

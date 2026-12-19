@@ -25,6 +25,7 @@ from weather_analytics_dashboard.presentation.errors import (
     error_message_for,
 )
 from weather_analytics_dashboard.presentation.validation import (
+    InvalidInputError,
     normalize_country_code,
     normalize_days,
     normalize_location,
@@ -41,14 +42,14 @@ router = APIRouter(prefix="/weather", tags=["weather"])
 def _validate_location(location: str) -> str:
     try:
         return normalize_location(location)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise PydanticCustomError("location", str(exc)) from exc
 
 
 def _validate_country_code(country_code: str) -> str:
     try:
         return normalize_country_code(country_code)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise PydanticCustomError("country_code", str(exc)) from exc
 
 
@@ -56,7 +57,7 @@ def _validate_country_code(country_code: str) -> str:
 def _validate_days(days: str | int) -> int:
     try:
         return normalize_days(str(days))
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise PydanticCustomError("days", str(exc)) from exc
 
 

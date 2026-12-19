@@ -3,6 +3,7 @@
 import pytest
 
 from weather_analytics_dashboard.presentation.validation import (
+    InvalidInputError,
     normalize_country_code,
     normalize_days,
     normalize_location,
@@ -18,7 +19,7 @@ class TestNormalizeLocation:
         ids=["newline", "null", "escape"],
     )
     def test_rejects_control_characters(self, location):
-        with pytest.raises(ValueError, match="control characters"):
+        with pytest.raises(InvalidInputError, match="control characters"):
             normalize_location(location)
 
     def test_accepts_format_characters_used_in_real_names(self):
@@ -35,6 +36,15 @@ class TestNormalizeCountryCode:
     def test_ignores_surrounding_spaces_like_the_location(self):
         assert normalize_country_code(" es ") == "ES"
 
+    @pytest.mark.parametrize(
+        "country_code",
+        ["E", "ESP", "E1", "E S"],
+        ids=["one_letter", "three_letters", "digit", "inner_space"],
+    )
+    def test_rejects_anything_but_two_letters(self, country_code):
+        with pytest.raises(InvalidInputError, match="two-letter"):
+            normalize_country_code(country_code)
+
 
 class TestNormalizeDays:
     """Rules for the number of forecast days."""
@@ -46,7 +56,7 @@ class TestNormalizeDays:
         ids=["surrounding_spaces", "underscore", "plus_sign", "arabic_indic_digit"],
     )
     def test_rejects_anything_but_ascii_digits(self, days):
-        with pytest.raises(ValueError, match="must be an integer"):
+        with pytest.raises(InvalidInputError, match="must be an integer"):
             normalize_days(days)
 
     # int() refuses more than 4300 digits with its own message, which named an
@@ -57,7 +67,7 @@ class TestNormalizeDays:
         ids=["too_many_digits", "too_many_leading_zeros"],
     )
     def test_rejects_long_numbers_with_the_shared_message(self, days):
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InvalidInputError) as error:
             normalize_days(days)
 
         assert str(error.value) == "must be an integer from 1 to 16"
