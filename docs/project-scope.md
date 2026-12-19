@@ -26,7 +26,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | `/health`           | GET    | Health check                                | None                                                                  |
 | `/weather/current`  | GET    | Retrieve current temperature for a location | `location` (required), `country_code` (optional)                      |
 | `/weather/forecast` | GET    | Forecast data                               | `location` (required), `country_code` (optional), `days` (default: 5) |
-| `/weather/history`  | GET    | Last 10 queries for a location              | `location` (required), `country_code` (optional)                      |
+| `/weather/history`  | GET    | Last 10 queries of each place found         | `location` (required), `country_code` (optional)                      |
 
 **Location Input:**
 
@@ -47,7 +47,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | ----------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
 | `weather now <location>`      | Display current weather for specified location | Location (positional), `--country-code` option        |
 | `weather forecast <location>` | Display forecast for specified location        | `--country-code` option, `--days` option (default: 5) |
-| `weather history <location>`  | Display local query history for location       | Location (positional), `--country-code` option        |
+| `weather history <location>`  | Display local query history per place found    | Location (positional), `--country-code` option        |
 
 ### Web Dashboard
 
@@ -57,7 +57,7 @@ Served by the same application as the API, at the root URL (`/`).
 | --------- | ----------------------------------------------- | ----------------------------------------------- |
 | Dashboard | Location search and current temperature         | Location, country (optional)                    |
 | Forecast  | Chart with min, max and avg temperature per day | Location, country (optional), days (default: 5) |
-| History   | Table with the last 10 queries for the location | Location, country (optional)                    |
+| History   | Table of the last 10 queries per place found    | Location, country (optional)                    |
 
 - Errors are shown as human-readable messages, using the same error codes as the API
 
@@ -80,8 +80,9 @@ Served by the same application as the API, at the root URL (`/`).
 ### Query History Storage
 
 - Store each successful weather query locally
-- Record includes: location, timestamp, temperature data, request type
-- Maximum 10 most recent entries per location (FIFO eviction)
+- Record includes: when the query was made and its result: the location as requested, the place found and the current weather or the forecast
+- Maximum 10 most recent entries per place found (FIFO eviction)
+- A search matches the text with the location as requested or the name of the place found, and returns every entry of the places that match
 - History persists across application restarts
 
 ### Containerization
