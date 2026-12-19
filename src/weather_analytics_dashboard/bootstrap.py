@@ -91,17 +91,17 @@ def bootstrap(settings: Settings | None = None) -> Container:
     logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
-    # No retries until v0.5.0: a failed call raises ProviderUnavailableError.
     # Redirects are not followed: adapters treat 3xx as an invalid response.
     http_client = httpx.AsyncClient(
         timeout=settings.request_timeout_seconds,
         follow_redirects=False,
     )
-    # One instance for every outbound call, so the rate limit is global.
+    # One instance for every outbound call, so the rate limit is global. It retries
+    # transient failures (transport errors, 5xx); 0 retries disables it.
     api_client = HttpClient(
         http_client,
-        max_retries=0,
-        initial_wait_seconds=0,
+        max_retries=settings.retry_max_attempts,
+        initial_wait_seconds=settings.retry_initial_wait_seconds,
         rate_limiter=RateLimiter(settings.rate_limit_rpm),
     )
     geocoding_service = GeocodingService(
