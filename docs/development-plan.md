@@ -489,7 +489,8 @@ git merge --no-ff feat/4-weather-history-api -m "feat: merge history API endpoin
 | :----: | ------------------------------------------------------------ |
 | 1      | `test(cli): add failing tests for 'weather history' command` |
 | 2      | `feat(cli): implement 'weather history' command`             |
-| 3      | `refactor(cli): improve history output formatting`           |
+| 3      | `refactor(cli): share how commands run a use case`           |
+| 4      | `refactor(cli): improve history output formatting`           |
 
 **Merge to develop:**
 ```bash
