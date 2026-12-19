@@ -80,6 +80,7 @@ Each ADR follows this structure:
 | ADR-031 | Data           | History search and retention     | By place found, 10 per place       | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
 | ADR-032 | Data           | History storage                  | One SQLite table, result as JSON   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | ADR-033 | Data           | Saving each query                | In the use case, with a saved flag | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
+| ADR-034 | Resilience     | Retries and rate limit           | One shared HttpClient, 2 retries   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 
 ---
 
@@ -441,7 +442,7 @@ If alternative protocols (e.g., gRPC) are introduced.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit): `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt and defaults to 2, and an HTTP 429 is not retried.
 
 ### Context
 
@@ -972,7 +973,7 @@ This ADR should be re-evaluated if the test suite exhibits signs of architectura
 
 ### Status
 
-Accepted (limit amended by [ADR-024](#adr-024-mvp-weather-provider-selection): 55 → 250 requests/minute)
+Accepted (limit amended by [ADR-024](#adr-024-mvp-weather-provider-selection): 55 → 250 requests/minute). Amended by [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit): the limiter lives in the shared `HttpClient` and raises the existing `ProviderRateLimitError`, not a new `ProviderQuotaExceededError`; it counts only the minute.
 
 ### Context
 
@@ -1737,6 +1738,54 @@ When a third use case saves queries (then extract the save step); if saving slow
 
 ---
 
+## ADR-034: Resilience: One Shared HTTP Client for Retries and Rate Limit
+
+### Status
+
+Accepted. Amends [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff) (what the retry setting counts, its default, and HTTP 429) and [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection) (where the limiter lives, which error it raises, and which windows it counts).
+
+### Context
+
+ADR-009 puts the retries in the HTTP client and ADR-021 puts the rate limiter there too, but until v0.5.0 each of the two services that call Open-Meteo, the weather adapter and the geocoding service, sent its own requests and translated failures into domain errors on its own, with the same code twice. Neither ADR says how both reach one client, what `RETRY_MAX_ATTEMPTS` counts, whether a 429 is retried, or how the limiter relates to the error the provider's own 429 already raises. ADR-021 names a `ProviderQuotaExceededError` that was never created: the 429 became `WeatherProviderRateLimitError` (`RATE_LIMITED`) in ADR-028. Open-Meteo also limits per hour, day and month, not only per minute.
+
+### Decision
+
+- **One client:** `HttpClient`, in `infrastructure/http/`, sends every outbound GET and returns the decoded JSON body. `bootstrap()` builds one instance over the shared `httpx` client and gives it to both services, which keep only their URL, parameters and parsing. The error translation moves there from the services, with the same messages, each starting with the API name ("Weather API", "Geocoding API")
+- **Retries:** with tenacity, only for transient failures, the ones that become `ProviderUnavailableError`: transport errors (including timeouts) and 5xx. Not for any other 4xx, HTTP 429, a redirect or a body that is not JSON. `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (0 disables them) and defaults to 2; the wait starts at `RETRY_INITIAL_WAIT_SECONDS` and doubles. When they run out, the last domain error is raised. Each retry logs one warning line with the wait, the attempt and the reason
+- **Rate limit:** a fixed one-minute window counting `RATE_LIMIT_RPM` requests, shared by both APIs. Every attempt asks it first, retries included. A full window raises `ProviderRateLimitError` with no request ("… not called: local rate limit of N requests per minute reached"), which is not retried. It counts only the minute
+- **Names:** the provider errors are renamed from `WeatherProvider*` to `Provider*` (`ProviderError`, `ProviderUnavailableError`, `ProviderRateLimitError`, `ProviderInvalidRequestError`, `ProviderInvalidResponseError`); `WeatherProviderPort` keeps its name
+
+### Rationale
+
+- One client writes the translation, the retries and the limit once, and makes every call through it, the geocoding included, which ADR-009 already asked for ("all outbound calls"). It also leaves `httpx` out of the services, which makes a later move to another HTTP library smaller
+- A 4xx or an invalid response would fail the same way again. A 429 from Open-Meteo carries no `Retry-After` and does not say which limit was hit: retrying after one to four seconds would fail again if it is the hourly or daily one, and spend more quota
+- Two retries, three attempts in all: a provider that answers fast with an error costs about 3 s, one that hangs (10 s timeout per attempt) about 33 s, against 7 s and 47 s with three. Most transient failures clear on the first retry, and a user at the terminal or behind the API gives up long before 47 s
+- Each attempt is a real call, so it counts against the limit; a limit hit in the middle of the retries ends the call there instead of waiting
+- For the user, our limit and the provider's 429 mean the same thing, "too many requests, wait": one error and one code (`RATE_LIMITED`) serve both, and the message tells the logs which one it was. No new exception means no new row in the error tables of the API and the CLI
+- Not every provider limits per hour, day or month, while a limit per minute fits almost all of them. With fewer than 100 queries a day expected, only a bug could reach the hourly or daily limit, and then Open-Meteo's 429 gives the user the same answer our limiter would
+- For the domain, the geocoding is a step inside the provider, so its failures are provider failures; `WeatherProvider*` named only one of the two APIs that raise them
+
+### Consequences
+
+**Positive:**
+
+- The services lost their duplicated request code; a new API gets retries and the limit by using the client
+- Transient failures no longer reach the user at the first attempt
+- A burst of queries cannot spend Open-Meteo's quota faster than the configured minute rate
+
+**Negative:**
+
+- A query against a provider that hangs can take about half a minute before it fails
+- The limiter is per process: several workers would each have their own (ADR-021 already says so)
+- Reaching Open-Meteo's hourly or daily limit is only seen through its 429, after the call
+- tenacity waits before each retry and the limiter is asked inside the attempt, so a retry the limit stops still waits first (1 to 4 s); at 250 requests per minute this is rare enough to leave
+
+### When to Revisit
+
+If a provider sends `Retry-After` or its 429 names the limit (then wait and retry it); if the hourly or daily limits start to be reached in normal use (then count them too); or with several workers (then a shared limiter).
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1752,11 +1801,11 @@ When a third use case saves queries (then extract the save step); if saving slow
 | **Error Handling**  | Layered exceptions      | [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) |
 | **Configuration**   | Pydantic Settings       | [ADR-016](#adr-016-configuration-management-pydantic-settings) |
 | **HTTP Client**     | HTTPX                   | [ADR-008](#adr-008-http-client-httpx-async-vs-requests) |
-| **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff) |
+| **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff), [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql), [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | **ORM**             | SQLAlchemy 2.0+ (async) | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
 | **Cache Strategy**  | In-memory dict + TTL    | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache), [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) |
-| **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection) |
+| **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection), [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | **Logging**         | Python `logging` module | [ADR-017](#adr-017-logging-standard-library-logging-vs-structlog) |
 | **CLI Framework**   | Click                   | [ADR-018](#adr-018-cli-framework-click-vs-typer) |
 | **Web Dashboard**   | Jinja2 + HTMX, Chart.js | [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) |
@@ -1829,3 +1878,6 @@ When a third use case saves queries (then extract the save step); if saving slow
 | 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Accepted   | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
 | 2026-12-19 | ADR-031 | History search by place found, 10 per place       | Amended    | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
 | 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Corrected  | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
+| 2026-12-19 | ADR-034 | One shared HttpClient: retries and rate limit     | Accepted   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
+| 2026-12-19 | ADR-009 | Retry with exponential backoff (tenacity)         | Amended    | [🔗](#adr-009-retry-tenacity-with-exponential-backoff) |
+| 2026-12-19 | ADR-021 | Global quota protection                           | Amended    | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |

@@ -15,11 +15,11 @@ from weather_analytics_dashboard.domain import (
     DailyForecast,
     ForecastData,
     LocationNotFoundError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
     ResolvedLocation,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 from weather_analytics_dashboard.presentation.api.app import create_app
 from weather_analytics_dashboard.presentation.api.dependencies import (
@@ -255,10 +255,10 @@ class TestErrorMapping:
         ("exc", "status_code", "code"),
         [
             (LocationNotFoundError("Atlantis"), 404, "LOCATION_NOT_FOUND"),
-            (WeatherProviderRateLimitError(), 503, "RATE_LIMITED"),
-            (WeatherProviderUnavailableError(), 503, "EXTERNAL_API_ERROR"),
-            (WeatherProviderInvalidResponseError(), 502, "EXTERNAL_API_ERROR"),
-            (WeatherProviderInvalidRequestError(), 500, "INTERNAL_ERROR"),
+            (ProviderRateLimitError(), 503, "RATE_LIMITED"),
+            (ProviderUnavailableError(), 503, "EXTERNAL_API_ERROR"),
+            (ProviderInvalidResponseError(), 502, "EXTERNAL_API_ERROR"),
+            (ProviderInvalidRequestError(), 500, "INTERNAL_ERROR"),
             (RuntimeError("boom"), 500, "INTERNAL_ERROR"),
         ],
         ids=[

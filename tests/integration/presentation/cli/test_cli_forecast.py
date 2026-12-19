@@ -19,11 +19,11 @@ from weather_analytics_dashboard.domain import (
     DailyForecast,
     ForecastData,
     LocationNotFoundError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
     ResolvedLocation,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 from weather_analytics_dashboard.presentation.cli import main as cli_main
 from weather_analytics_dashboard.presentation.cli.main import EXIT_CODES, cli
@@ -264,10 +264,10 @@ class TestErrorMapping:
         ("exc", "exit_code"),
         [
             (LocationNotFoundError("Atlantis"), 3),
-            (WeatherProviderRateLimitError(), 4),
-            (WeatherProviderUnavailableError(), 5),
-            (WeatherProviderInvalidResponseError(), 5),
-            (WeatherProviderInvalidRequestError(), 1),
+            (ProviderRateLimitError(), 4),
+            (ProviderUnavailableError(), 5),
+            (ProviderInvalidResponseError(), 5),
+            (ProviderInvalidRequestError(), 1),
             (RuntimeError("boom"), 1),
         ],
         ids=[
@@ -297,7 +297,7 @@ class TestErrorMapping:
     def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
         self, run_cli, forecast_service, caplog
     ):
-        exc = WeatherProviderInvalidRequestError()
+        exc = ProviderInvalidRequestError()
         forecast_service.execute.side_effect = exc
 
         run_cli(["forecast", "Atlantis"])
@@ -329,7 +329,7 @@ class TestContainerClosing:
     def test_closes_the_container_also_when_the_service_fails(
         self, run_cli, container, forecast_service
     ):
-        forecast_service.execute.side_effect = WeatherProviderUnavailableError()
+        forecast_service.execute.side_effect = ProviderUnavailableError()
 
         run_cli(["forecast", "Atlantis"])
 

@@ -105,7 +105,9 @@ class Settings(BaseSettings):
     retry_max_attempts: int = Field(
         default=DEFAULT_RETRY_MAX_ATTEMPTS,
         title="Retry max attempts",
-        description="Max retry attempts for transient HTTP failures (0 to disable)",
+        description=(
+            "Retries after the first attempt for transient HTTP failures (0 to disable)"
+        ),
         ge=0,
     )
 

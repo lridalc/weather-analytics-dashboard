@@ -6,11 +6,11 @@ from weather_analytics_dashboard.domain import (
     DomainError,
     HistoryStorageError,
     LocationNotFoundError,
-    WeatherProviderError,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
+    ProviderError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
 )
 from weather_analytics_dashboard.presentation.errors import (
     ERROR_CODES,
@@ -27,10 +27,10 @@ class TestErrorCodeFor:
         ("exc", "expected"),
         [
             (LocationNotFoundError("Atlantis"), ErrorCode.LOCATION_NOT_FOUND),
-            (WeatherProviderRateLimitError(), ErrorCode.RATE_LIMITED),
-            (WeatherProviderUnavailableError(), ErrorCode.EXTERNAL_API_ERROR),
-            (WeatherProviderInvalidResponseError(), ErrorCode.EXTERNAL_API_ERROR),
-            (WeatherProviderInvalidRequestError(), ErrorCode.INTERNAL_ERROR),
+            (ProviderRateLimitError(), ErrorCode.RATE_LIMITED),
+            (ProviderUnavailableError(), ErrorCode.EXTERNAL_API_ERROR),
+            (ProviderInvalidResponseError(), ErrorCode.EXTERNAL_API_ERROR),
+            (ProviderInvalidRequestError(), ErrorCode.INTERNAL_ERROR),
             (HistoryStorageError(), ErrorCode.INTERNAL_ERROR),
         ],
         ids=lambda value: (
@@ -45,7 +45,7 @@ class TestErrorCodeFor:
 
 
 # Base classes group the domain exceptions but are never raised, so they need no row.
-BASE_EXCEPTIONS = {DomainError, WeatherProviderError}
+BASE_EXCEPTIONS = {DomainError, ProviderError}
 
 
 def all_subclasses(cls: type[object]) -> list[type[object]]:
@@ -83,19 +83,19 @@ class TestErrorMessageFor:
         ("exc", "expected"),
         [
             (
-                WeatherProviderRateLimitError("429 from https://api.example/v1"),
+                ProviderRateLimitError("429 from https://api.example/v1"),
                 "Too many requests to the weather provider. Please retry later.",
             ),
             (
-                WeatherProviderUnavailableError("timeout after 10s on 10.0.0.5"),
+                ProviderUnavailableError("timeout after 10s on 10.0.0.5"),
                 "The weather provider is not available. Please retry later.",
             ),
             (
-                WeatherProviderInvalidResponseError('body: {"secret": 1}'),
+                ProviderInvalidResponseError('body: {"secret": 1}'),
                 "The weather provider is not available. Please retry later.",
             ),
             (
-                WeatherProviderInvalidRequestError("400 for ?name=x&apikey=k"),
+                ProviderInvalidRequestError("400 for ?name=x&apikey=k"),
                 "An unexpected error occurred.",
             ),
             (

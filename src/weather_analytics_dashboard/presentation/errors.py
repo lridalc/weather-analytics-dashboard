@@ -9,10 +9,10 @@ from enum import StrEnum
 from weather_analytics_dashboard.domain import (
     HistoryStorageError,
     LocationNotFoundError,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
 )
 
 
@@ -30,10 +30,10 @@ class ErrorCode(StrEnum):
 # row instead of silently inheriting its parent's code.
 ERROR_CODES: dict[type[Exception], ErrorCode] = {
     LocationNotFoundError: ErrorCode.LOCATION_NOT_FOUND,
-    WeatherProviderRateLimitError: ErrorCode.RATE_LIMITED,
-    WeatherProviderUnavailableError: ErrorCode.EXTERNAL_API_ERROR,
-    WeatherProviderInvalidResponseError: ErrorCode.EXTERNAL_API_ERROR,
-    WeatherProviderInvalidRequestError: ErrorCode.INTERNAL_ERROR,
+    ProviderRateLimitError: ErrorCode.RATE_LIMITED,
+    ProviderUnavailableError: ErrorCode.EXTERNAL_API_ERROR,
+    ProviderInvalidResponseError: ErrorCode.EXTERNAL_API_ERROR,
+    ProviderInvalidRequestError: ErrorCode.INTERNAL_ERROR,
     HistoryStorageError: ErrorCode.INTERNAL_ERROR,
 }
 

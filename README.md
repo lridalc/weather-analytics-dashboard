@@ -139,10 +139,10 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### Resilience & Retry Logic
 
-- [ ] HTTP client with exponential backoff (tenacity)
-- [ ] Global rate limiting (quota protection)
-- [ ] Migration of OpenMeteoAdapter to retry-enabled client
-- [ ] Retry only on transient errors (5xx, timeouts)
+- [x] HTTP client with exponential backoff (tenacity)
+- [x] Global rate limiting (quota protection)
+- [x] Migration of OpenMeteoAdapter and the geocoding service to the retry-enabled client
+- [x] Retry only on transient errors (5xx, timeouts)
 
 ---
 
@@ -594,7 +594,7 @@ make test
 | `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
 | `CACHE_MAX_SIZE`              | ❌       | 100             |
 | `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10              |
-| `RETRY_MAX_ATTEMPTS`          | ❌       | 3               |
+| `RETRY_MAX_ATTEMPTS`          | ❌       | 2               |
 | `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1               |
 | `HISTORY_DATABASE_PATH`       | ❌       | data/history.db |
 | `ENVIRONMENT`                 | ❌       | dev             |
