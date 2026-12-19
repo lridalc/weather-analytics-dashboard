@@ -6,8 +6,8 @@ from typing import Literal
 DEFAULT_RATE_LIMIT_RPM = 250  # Safety margin for geocoding with free tier (600 RPM)
 
 # Caching defaults
-DEFAULT_CACHE_TTL_WEATHER = 300  # 5 minutes
-DEFAULT_CACHE_TTL_GEOCODING = 604800  # 7 days
+DEFAULT_CACHE_TTL_WEATHER_SECONDS = 5 * 60
+DEFAULT_CACHE_TTL_GEOCODING_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_CACHE_MAX_SIZE = 100
 
 # Resiliency defaults

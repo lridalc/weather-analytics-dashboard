@@ -88,7 +88,7 @@ def bootstrap(settings: Settings | None = None) -> Container:
     geocoding_service = GeocodingService(
         http_client=http_client,
         base_url=settings.geocoding_api_url,
-        cache_ttl_seconds=settings.cache_ttl_geocoding,
+        cache_ttl_seconds=settings.cache_ttl_geocoding_seconds,
         cache_max_size=settings.cache_max_size,
     )
 

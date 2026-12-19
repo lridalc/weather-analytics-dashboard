@@ -18,7 +18,7 @@ class TestSettingsLoading:
         env_file = tmp_path / ".env"
         env_file.write_text("""
 RATE_LIMIT_RPM = 200
-CACHE_TTL_WEATHER=600
+CACHE_TTL_WEATHER_SECONDS=600
 ENVIRONMENT=prod
 LOG_LEVEL=DEBUG
 """)
@@ -27,7 +27,7 @@ LOG_LEVEL=DEBUG
         settings = isolated_settings()
 
         assert settings.rate_limit_rpm == 200
-        assert settings.cache_ttl_weather == 600
+        assert settings.cache_ttl_weather_seconds == 600
         assert settings.environment == "prod"
         assert settings.log_level == "DEBUG"
 
@@ -39,19 +39,19 @@ LOG_LEVEL=DEBUG
         env_file = tmp_path / ".env"
         env_file.write_text("""
 RATE_LIMIT_RPM = 300
-CACHE_TTL_WEATHER=100
+CACHE_TTL_WEATHER_SECONDS=100
 ENVIRONMENT=dev
     """)
 
         # Set environment variables with different values
         monkeypatch.setenv("RATE_LIMIT_RPM", "100")
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "999")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "999")
 
         settings = isolated_settings()
 
         # Environment variables should win
         assert settings.rate_limit_rpm == 100
-        assert settings.cache_ttl_weather == 999
+        assert settings.cache_ttl_weather_seconds == 999
         # This wasn't overridden by env var, so comes from .env
         assert settings.environment == "dev"
 

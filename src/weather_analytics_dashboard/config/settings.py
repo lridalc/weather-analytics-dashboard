@@ -10,8 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .constants import (
     DEFAULT_CACHE_MAX_SIZE,
-    DEFAULT_CACHE_TTL_GEOCODING,
-    DEFAULT_CACHE_TTL_WEATHER,
+    DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
+    DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
     DEFAULT_LOG_LEVEL,
     DEFAULT_RATE_LIMIT_RPM,
@@ -66,15 +66,15 @@ class Settings(BaseSettings):
     )
 
     # Caching
-    cache_ttl_weather: int = Field(
-        default=DEFAULT_CACHE_TTL_WEATHER,
+    cache_ttl_weather_seconds: int = Field(
+        default=DEFAULT_CACHE_TTL_WEATHER_SECONDS,
         title="Weather data cache TTL",
         description="Weather data cache TTL in seconds (0 to disable)",
         ge=0,
     )
 
-    cache_ttl_geocoding: int = Field(
-        default=DEFAULT_CACHE_TTL_GEOCODING,
+    cache_ttl_geocoding_seconds: int = Field(
+        default=DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
         title="Geocoding data cache TTL",
         description="Geocoding data cache TTL in seconds (0 to disable)",
         ge=0,

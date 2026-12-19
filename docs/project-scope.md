@@ -141,17 +141,17 @@ Served by the same application as the API, at the root URL (`/`).
 
 ## Configuration
 
-| Variable                     | Description               | Default |
-| ---------------------------- | ------------------------- | ------- |
-| `RATE_LIMIT_RPM`             | Max requests per minute   | 250     |
-| `CACHE_TTL_WEATHER`          | Weather TTL (seconds)     | 300     |
-| `CACHE_TTL_GEOCODING`        | Geocoding TTL (seconds)   | 604800  |
-| `CACHE_MAX_SIZE`             | Max cache entries         | 100     |
-| `REQUEST_TIMEOUT_SECONDS`    | Request timeout seconds   | 10      |
-| `RETRY_MAX_ATTEMPTS`         | Max retry attempts        | 3       |
-| `RETRY_INITIAL_WAIT_SECONDS` | Initial backoff (seconds) | 1       |
-| `ENVIRONMENT`                | Environment               | dev     |
-| `LOG_LEVEL`                  | Logging verbosity         | INFO    |
+| Variable                      | Description               | Default |
+| ----------------------------- | ------------------------- | ------- |
+| `RATE_LIMIT_RPM`              | Max requests per minute   | 250     |
+| `CACHE_TTL_WEATHER_SECONDS`   | Weather TTL (seconds)     | 300     |
+| `CACHE_TTL_GEOCODING_SECONDS` | Geocoding TTL (seconds)   | 604800  |
+| `CACHE_MAX_SIZE`              | Max cache entries         | 100     |
+| `REQUEST_TIMEOUT_SECONDS`     | Request timeout seconds   | 10      |
+| `RETRY_MAX_ATTEMPTS`          | Max retry attempts        | 3       |
+| `RETRY_INITIAL_WAIT_SECONDS`  | Initial backoff (seconds) | 1       |
+| `ENVIRONMENT`                 | Environment               | dev     |
+| `LOG_LEVEL`                   | Logging verbosity         | INFO    |
 
 ---
 
