@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.5.0] - 2026-12-19
+
+### Added
+- **Retries**: transient failures of the weather and geocoding APIs (connection errors, timeouts and HTTP 5xx) are retried with exponential backoff, from `RETRY_INITIAL_WAIT_SECONDS` and doubling, never above 10 s. Each retry logs one warning line. Any other 4xx, an HTTP 429, a redirect or a body that cannot be read is not retried (ADR-034).
+- **Rate limit**: `RATE_LIMIT_RPM` is now enforced, as one limit per minute shared by both APIs that counts every attempt, retries included. A call over the limit is not sent and ends in `RATE_LIMITED` (HTTP 503, exit code 4), the same answer as an HTTP 429 from the provider.
+
+### Changed
+- **Breaking (configuration):** `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt, defaults to 2 instead of 3 and allows at most 5; `RETRY_INITIAL_WAIT_SECONDS` allows at most 10. A value above either maximum stops the startup with a configuration error. Check your `.env` against `.env.example`.
+- The provider errors are named `Provider*` (`ProviderUnavailableError`, `ProviderRateLimitError`, `ProviderInvalidRequestError`, `ProviderInvalidResponseError`, and `ProviderError` as their base) instead of `WeatherProvider*`, since the geocoding API raises them too. The logs show the new names.
+
+### Fixed
+- A provider response nested too deep to parse ends in `EXTERNAL_API_ERROR` (HTTP 502, exit code 5) instead of `INTERNAL_ERROR` (HTTP 500, exit code 1).
+
 ## [v0.4.1] - 2026-12-19
 
 ### Changed
