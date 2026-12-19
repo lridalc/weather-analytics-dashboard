@@ -14,6 +14,9 @@ from weather_analytics_dashboard.config.constants import (
     MIN_FORECAST_DAYS,
 )
 from weather_analytics_dashboard.domain import (
+    ForecastData,
+    HistoryEntry,
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
@@ -25,6 +28,7 @@ from weather_analytics_dashboard.presentation.errors import (
     error_code_for,
     error_message_for,
 )
+from weather_analytics_dashboard.presentation.history import group_by_place
 from weather_analytics_dashboard.presentation.validation import (
     InvalidInputError,
     normalize_country_code,
@@ -32,8 +36,17 @@ from weather_analytics_dashboard.presentation.validation import (
     normalize_location,
 )
 
-from ..dependencies import CurrentWeatherServiceDep, ForecastWeatherServiceDep
-from ..schemas import CurrentWeatherResponse, ErrorResponse, ForecastWeatherResponse
+from ..dependencies import (
+    CurrentWeatherServiceDep,
+    ForecastWeatherServiceDep,
+    QueryHistoryServiceDep,
+)
+from ..schemas import (
+    CurrentWeatherResponse,
+    ErrorResponse,
+    ForecastWeatherResponse,
+    QueryHistoryResponse,
+)
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -170,6 +183,25 @@ _FORECAST_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
         _INVALID_DAYS,
     ),
 }
+# The history never calls the provider, so only the input and the storage can fail.
+_HISTORY_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_400_BAD_REQUEST: _ERROR_RESPONSES[status.HTTP_400_BAD_REQUEST],
+    status.HTTP_500_INTERNAL_SERVER_ERROR: _error_response(
+        "The history could not be read (INTERNAL_ERROR).",
+        _domain_example("History unreadable", HistoryStorageError()),
+    ),
+}
+
+
+# The response schemas ignore the fields they do not declare, such as the place
+# found, which the response puts one level up.
+def _entry_fields(entry: HistoryEntry) -> dict[str, Any]:
+    query_type = "forecast" if isinstance(entry.result, ForecastData) else "current"
+    return {
+        "query_type": query_type,
+        "queried_at": entry.queried_at,
+        **asdict(entry.result),
+    }
 
 
 @router.get(
@@ -221,4 +253,41 @@ async def get_forecast_weather(
     outcome = await service.execute(location, days, country_code=country_code)
     return ForecastWeatherResponse.model_validate(
         {**asdict(outcome.result), "saved_to_history": outcome.saved}
+    )
+
+
+@router.get(
+    "/history",
+    status_code=status.HTTP_200_OK,
+    response_model=QueryHistoryResponse,
+    responses=_HISTORY_ERROR_RESPONSES,
+    summary="Query history",
+    description="Returns every saved query of the places the text leads to (by a text "
+    "they were asked with or by their name, ignoring case), up to 10 per place, "
+    "grouped by place: the one asked about most recently first and each place's "
+    "queries most recent first. It never calls the weather provider.",
+)
+async def get_query_history(
+    location: LocationQuery,
+    service: QueryHistoryServiceDep,
+    country_code: CountryCodeQuery = None,
+) -> QueryHistoryResponse:
+    """Query history endpoint.
+
+    Returns:
+        QueryHistoryResponse: Requested location and the saved queries of each
+            place found.
+    """
+    entries = await service.execute(location, country_code=country_code)
+    return QueryHistoryResponse.model_validate(
+        {
+            "location": location,
+            "places": [
+                {
+                    "resolved_location": place.resolved_location,
+                    "entries": [_entry_fields(entry) for entry in place.entries],
+                }
+                for place in group_by_place(entries)
+            ],
+        }
     )
