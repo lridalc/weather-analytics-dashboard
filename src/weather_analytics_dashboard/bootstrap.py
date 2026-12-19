@@ -4,14 +4,21 @@ import logging
 from dataclasses import dataclass
 
 import httpx
+from sqlalchemy import URL
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
 )
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
-from weather_analytics_dashboard.domain import WeatherProviderPort
+from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
+from weather_analytics_dashboard.domain import (
+    HistoryRepositoryPort,
+    WeatherProviderPort,
+)
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
+from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -30,6 +37,8 @@ class Container:
         settings: Application configuration
         http_client: HTTP client shared by every outbound adapter; closed by aclose()
         weather_provider: Weather provider, typed as its domain port
+        history_engine: Engine on the history database; disposed by aclose()
+        history_repository: Query history, typed as its domain port
         get_current_weather_service: Current weather use case
         get_forecast_weather_service: Daily forecast use case
     """
@@ -37,12 +46,15 @@ class Container:
     settings: Settings
     http_client: httpx.AsyncClient
     weather_provider: WeatherProviderPort
+    history_engine: AsyncEngine
+    history_repository: HistoryRepositoryPort
     get_current_weather_service: GetCurrentWeatherService
     get_forecast_weather_service: GetForecastWeatherService
 
     async def aclose(self) -> None:
-        """Release the resources the container owns, such as the HTTP client."""
+        """Release the resources the container owns: HTTP client and database."""
         await self.http_client.aclose()
+        await self.history_engine.dispose()
 
 
 def bootstrap(settings: Settings | None = None) -> Container:
@@ -93,6 +105,15 @@ def bootstrap(settings: Settings | None = None) -> Container:
         geocoding_service=geocoding_service,
     )
 
+    # Opens no connection: the repository creates the database on first use.
+    # Built from its parts, so a "?" in the path is not read as URL parameters.
+    history_engine = create_async_engine(
+        URL.create("sqlite+aiosqlite", database=str(settings.history_database_path))
+    )
+    history_repository = SqliteHistoryRepository(
+        history_engine, MAX_HISTORY_ENTRIES_PER_PLACE
+    )
+
     get_current_weather_service = GetCurrentWeatherService(weather_provider)
     get_forecast_weather_service = GetForecastWeatherService(weather_provider)
 
@@ -100,6 +121,8 @@ def bootstrap(settings: Settings | None = None) -> Container:
         settings=settings,
         http_client=http_client,
         weather_provider=weather_provider,
+        history_engine=history_engine,
+        history_repository=history_repository,
         get_current_weather_service=get_current_weather_service,
         get_forecast_weather_service=get_forecast_weather_service,
     )

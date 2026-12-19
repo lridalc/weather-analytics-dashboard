@@ -138,6 +138,7 @@ def clear_env(request, monkeypatch):
         "REQUEST_TIMEOUT_SECONDS",
         "RETRY_MAX_ATTEMPTS",
         "RETRY_INITIAL_WAIT_SECONDS",
+        "HISTORY_DATABASE_PATH",
         "ENVIRONMENT",
         "LOG_LEVEL",
     ]

@@ -15,6 +15,7 @@ from weather_analytics_dashboard.application import (
 )
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -167,3 +168,43 @@ class TestWiring:
         await container.aclose()
 
         assert container.http_client.is_closed
+
+    def test_container_holds_sqlite_repository_as_history_repository(self, settings):
+        """bootstrap() should wire SqliteHistoryRepository as the history."""
+        container = bootstrap(settings=settings)
+
+        assert isinstance(container.history_repository, SqliteHistoryRepository)
+
+    async def test_history_repository_uses_database_path_from_settings(
+        self, isolated_settings, tmp_path
+    ):
+        """The history should be kept in the file history_database_path names."""
+        path = tmp_path / "history" / "queries.db"
+        container = bootstrap(settings=isolated_settings(history_database_path=path))
+
+        try:
+            await container.history_repository.get_last("London")
+        finally:
+            await container.aclose()
+
+        assert path.is_file()
+
+    def test_history_database_path_keeps_characters_special_in_a_url(
+        self, isolated_settings, tmp_path
+    ):
+        """A "?" in the path should stay in the path, not start URL parameters."""
+        path = tmp_path / "wad?v2" / "history.db"
+
+        container = bootstrap(settings=isolated_settings(history_database_path=path))
+
+        assert container.history_engine.url.database == str(path)
+
+    async def test_aclose_closes_history_database_connections(self, settings):
+        """Container.aclose() should close the connections the history keeps open."""
+        container = bootstrap(settings=settings)
+        await container.history_repository.get_last("London")
+        pool = container.history_engine.sync_engine.pool
+
+        await container.aclose()
+
+        assert pool.checkedin() == 0
