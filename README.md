@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.4.1 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with up-to-date dependencies. Next: retry and resilience (v0.5.0).
+> 🚧 **PROJECT STATUS:** v0.5.0 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with retries for transient provider failures and a global rate limit. Next: caching layer (v0.6.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -74,7 +74,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
 | 0.4.0   | History Persistence (`/weather/history`) | ✅     |
 | 0.4.1   | Dependency Upgrade (security fixes)      | ✅     |
-| 0.5.0   | Retry & Resilience                       | -      |
+| 0.5.0   | Retry & Resilience                       | ✅     |
 | 0.6.0   | Caching Layer                            | -      |
 | 0.7.0   | Web Dashboard                            | -      |
 | 0.8.0   | Docker Support                           | -      |
@@ -139,10 +139,10 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### Resilience & Retry Logic
 
-- [ ] HTTP client with exponential backoff (tenacity)
-- [ ] Global rate limiting (quota protection)
-- [ ] Migration of OpenMeteoAdapter to retry-enabled client
-- [ ] Retry only on transient errors (5xx, timeouts)
+- [x] HTTP client with exponential backoff (tenacity)
+- [x] Global rate limiting (quota protection)
+- [x] Migration of OpenMeteoAdapter and the geocoding service to the retry-enabled client
+- [x] Retry only on transient errors (5xx, timeouts)
 
 ---
 
@@ -594,7 +594,7 @@ make test
 | `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
 | `CACHE_MAX_SIZE`              | ❌       | 100             |
 | `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10              |
-| `RETRY_MAX_ATTEMPTS`          | ❌       | 3               |
+| `RETRY_MAX_ATTEMPTS`          | ❌       | 2               |
 | `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1               |
 | `HISTORY_DATABASE_PATH`       | ❌       | data/history.db |
 | `ENVIRONMENT`                 | ❌       | dev             |

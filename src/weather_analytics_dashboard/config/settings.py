@@ -21,6 +21,8 @@ from .constants import (
     DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
     DEFAULT_RETRY_MAX_ATTEMPTS,
     LOG_FORMAT,
+    MAX_RETRY_ATTEMPTS,
+    MAX_RETRY_WAIT_SECONDS,
     Environment,
     LogLevel,
 )
@@ -105,18 +107,22 @@ class Settings(BaseSettings):
     retry_max_attempts: int = Field(
         default=DEFAULT_RETRY_MAX_ATTEMPTS,
         title="Retry max attempts",
-        description="Max retry attempts for transient HTTP failures (0 to disable)",
+        description=(
+            "Retries after the first attempt for transient HTTP failures (0 to disable)"
+        ),
         ge=0,
+        le=MAX_RETRY_ATTEMPTS,
     )
 
     retry_initial_wait_seconds: int = Field(
         default=DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
         title="Retry initial wait seconds",
         description=(
-            "Initial wait time between retries in seconds (exponential backoff, 0 for "
-            "no delay)"
+            "Seconds before the first retry; the wait doubles each time, never above "
+            "the largest wait (exponential backoff, 0 for no delay)"
         ),
         ge=0,
+        le=MAX_RETRY_WAIT_SECONDS,
     )
 
     # History

@@ -108,7 +108,7 @@ The infrastructure layer provides concrete implementations for external dependen
 - Implement weather providers (external APIs)
 - Handle data persistence for query history (SQLite, through SQLAlchemy async and aiosqlite)
 - Implement caching mechanisms
-- Perform HTTP communication with retry logic
+- Perform HTTP communication through one shared client, with retries and a rate limit
 - Provide the shared geocoding service used by providers that require coordinate resolution
 
 Infrastructure components implement **interfaces defined in the domain layer**, adhering to the Dependency Inversion Principle.
@@ -179,16 +179,25 @@ result.resolved_location  # ResolvedLocation(name="Pamplona", region="Navarre", 
 
 ---
 
-## Resilience: Retry Logic
+## Resilience: Retry Logic and Rate Limit
 
-HTTP calls to external APIs are wrapped with **automatic retry using exponential backoff**.
+Every call to an external API, the weather API and the geocoding API alike, goes through **one shared HTTP client** (`HttpClient`), built once in the composition root. It returns the decoded JSON body and turns every failure into a domain exception, so the services keep only their URL, parameters and parsing.
 
-- Applied at the HTTP client level, transparent to providers
-- Retries only on transient errors (network timeouts, 5xx responses)
-- Configurable: max attempts and initial wait time
-- After all retries are exhausted, a domain exception is raised
+**Retries with exponential backoff:**
 
-This keeps retry logic out of provider adapters and centralizes it in the HTTP layer.
+- Only transient failures are retried: transport errors (including timeouts) and 5xx responses
+- Any other 4xx, HTTP 429, a redirect or a body that is not JSON fails at once: it would fail the same way again, and retrying a 429 would spend more of the quota
+- `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (2 by default, at most 5, 0 disables them); the wait starts at `RETRY_INITIAL_WAIT_SECONDS` (at most 10 s) and doubles each time, never above 10 s
+- When the retries run out, the last domain exception is raised; each retry logs one warning line with the wait, the attempt and the reason
+
+**Rate limit (global quota protection):**
+
+- A fixed one-minute window counts the requests (`RATE_LIMIT_RPM`), shared by both APIs, because they spend one provider quota
+- Every attempt asks it first, retries included, because each one is a real call
+- A full window fails at once, without a request, with the same error as the provider's own HTTP 429 (`RATE_LIMITED` for the user): for the user both mean "wait"
+- It counts only the minute: not every provider has hourly or daily limits, and Open-Meteo's own 429 covers those
+
+This keeps retry and quota logic out of the provider adapters and in one place.
 
 ---
 

@@ -18,20 +18,23 @@ import pytest
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     LocationNotFoundError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
     ResolvedLocation,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 from weather_analytics_dashboard.infrastructure.geocoding import (
     Coordinates,
     GeocodingResult,
 )
+from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
 
+# High enough that no test reaches the local rate limit.
+UNREACHABLE_RATE_LIMIT = 1_000_000
 BASE_URL = "https://weather.test/v1"
 MADRID_COORDINATES = Coordinates(latitude=40.4165, longitude=-3.70256)
 MADRID_RESULT = GeocodingResult(
@@ -62,12 +65,10 @@ DAILY_FORECAST_RESPONSE = {
 # type would slip past a test that only used their common base class.
 GEOCODING_ERRORS = [
     pytest.param(LocationNotFoundError("Atlantis"), id="location_not_found"),
-    pytest.param(WeatherProviderUnavailableError(), id="geocoding_unavailable"),
-    pytest.param(WeatherProviderRateLimitError(), id="geocoding_rate_limited"),
-    pytest.param(WeatherProviderInvalidRequestError(), id="geocoding_invalid_request"),
-    pytest.param(
-        WeatherProviderInvalidResponseError(), id="geocoding_invalid_response"
-    ),
+    pytest.param(ProviderUnavailableError(), id="geocoding_unavailable"),
+    pytest.param(ProviderRateLimitError(), id="geocoding_rate_limited"),
+    pytest.param(ProviderInvalidRequestError(), id="geocoding_invalid_request"),
+    pytest.param(ProviderInvalidResponseError(), id="geocoding_invalid_response"),
 ]
 
 
@@ -118,10 +119,22 @@ class FakeGeocodingService:
 
 
 @pytest.fixture
-async def http_client():
+async def httpx_client():
     """Create the HTTP client that OpenMeteoAdapter receives by injection."""
     async with httpx.AsyncClient() as client:
         yield client
+
+
+@pytest.fixture
+def http_client(httpx_client):
+    """Wrap the httpx client as the service receives it: no retries, no limit hit."""
+    return HttpClient(
+        httpx_client,
+        max_retries=0,
+        initial_wait_seconds=0,
+        max_wait_seconds=0,
+        rate_limiter=RateLimiter(UNREACHABLE_RATE_LIMIT),
+    )
 
 
 @pytest.fixture
@@ -294,7 +307,7 @@ class TestErrorTranslation:
     ):
         httpx_mock.add_response(status_code=429)
 
-        with pytest.raises(WeatherProviderRateLimitError):
+        with pytest.raises(ProviderRateLimitError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [400, 401, 404])
@@ -303,7 +316,7 @@ class TestErrorTranslation:
     ):
         httpx_mock.add_response(status_code=status_code)
 
-        with pytest.raises(WeatherProviderInvalidRequestError):
+        with pytest.raises(ProviderInvalidRequestError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [500, 503])
@@ -312,7 +325,7 @@ class TestErrorTranslation:
     ):
         httpx_mock.add_response(status_code=status_code)
 
-        with pytest.raises(WeatherProviderUnavailableError):
+        with pytest.raises(ProviderUnavailableError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize("status_code", [301, 302])
@@ -322,7 +335,7 @@ class TestErrorTranslation:
         # A valid body proves the adapter does not read a redirect.
         httpx_mock.add_response(status_code=status_code, json=FORECAST_RESPONSE)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize(
@@ -334,12 +347,12 @@ class TestErrorTranslation:
         ],
         ids=["connect_timeout", "read_timeout", "connect_error"],
     )
-    async def test_transport_failure_raises_unavailable_without_retrying(
+    async def test_transport_failure_raises_unavailable(
         self, adapter, httpx_mock, transport_error, fetch_weather
     ):
         httpx_mock.add_exception(transport_error)
 
-        with pytest.raises(WeatherProviderUnavailableError):
+        with pytest.raises(ProviderUnavailableError):
             await fetch_weather(adapter)
 
         assert len(httpx_mock.get_requests()) == 1
@@ -358,7 +371,7 @@ class TestMalformedResponse:
     ):
         httpx_mock.add_response(content=body)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await fetch_weather(adapter)
 
     async def test_undecodable_body_raises_invalid_response_error(
@@ -367,7 +380,7 @@ class TestMalformedResponse:
         """A body that does not match its Content-Encoding is a malformed response."""
         httpx_mock.add_response(headers={"Content-Encoding": "gzip"}, content=b"{}")
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize("payload", [[], "sunny"], ids=["json_list", "json_string"])
@@ -376,7 +389,7 @@ class TestMalformedResponse:
     ):
         httpx_mock.add_response(json=payload)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await fetch_weather(adapter)
 
     @pytest.mark.parametrize(
@@ -393,7 +406,7 @@ class TestMalformedResponse:
     ):
         httpx_mock.add_response(json=payload)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
     @pytest.mark.parametrize(
@@ -411,7 +424,7 @@ class TestMalformedResponse:
     ):
         httpx_mock.add_response(json=payload)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
     @pytest.mark.parametrize(
@@ -425,7 +438,7 @@ class TestMalformedResponse:
         body = json.dumps(forecast_response_with_temperature(temperature))
         httpx_mock.add_response(content=body.encode())
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
     async def test_integer_temperature_beyond_float_range_raises_invalid_response_error(
@@ -434,7 +447,7 @@ class TestMalformedResponse:
         """JSON integers have no size limit; one too large for a float is malformed."""
         httpx_mock.add_response(json=forecast_response_with_temperature(10**400))
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
     @pytest.mark.parametrize(
@@ -448,7 +461,7 @@ class TestMalformedResponse:
         current = {**CURRENT_BLOCK, "time": time}
         httpx_mock.add_response(json={**FORECAST_RESPONSE, "current": current})
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
     async def test_missing_time_raises_invalid_response_error(
@@ -457,7 +470,7 @@ class TestMalformedResponse:
         current = {"interval": 900, "temperature_2m": 13.8}
         httpx_mock.add_response(json={**FORECAST_RESPONSE, "current": current})
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_current_weather("Madrid")
 
 
@@ -555,7 +568,7 @@ class TestMalformedDailyForecast:
     ):
         httpx_mock.add_response(json=payload)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
 
     @pytest.mark.parametrize("variable", DAILY_BLOCK)
@@ -567,7 +580,7 @@ class TestMalformedDailyForecast:
         }
         httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
 
     @pytest.mark.parametrize("value", [None, "3.2"], ids=["null", "text"])
@@ -577,7 +590,7 @@ class TestMalformedDailyForecast:
     ):
         httpx_mock.add_response(json=daily_response_with(variable, value))
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
 
     @pytest.mark.parametrize("variable", DAILY_BLOCK)
@@ -588,7 +601,7 @@ class TestMalformedDailyForecast:
         shorter = DAILY_BLOCK[variable][:1]
         httpx_mock.add_response(json=daily_response_with(variable, shorter))
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
 
     @pytest.mark.parametrize(
@@ -607,7 +620,7 @@ class TestMalformedDailyForecast:
         payload = daily_response_with(variable, [DAILY_BLOCK[variable][0], temperature])
         httpx_mock.add_response(content=json.dumps(payload).encode())
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)
 
     async def test_day_without_data_before_the_last_raises_invalid_response_error(
@@ -620,7 +633,7 @@ class TestMalformedDailyForecast:
         }
         httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=3)
 
     async def test_forecast_without_any_data_raises_invalid_response_error(
@@ -632,7 +645,7 @@ class TestMalformedDailyForecast:
         }
         httpx_mock.add_response(json={**DAILY_FORECAST_RESPONSE, "daily": daily})
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=1)
 
     @pytest.mark.parametrize(
@@ -645,5 +658,5 @@ class TestMalformedDailyForecast:
     ):
         httpx_mock.add_response(json=daily_response_with("time", ["2026-12-06", day]))
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await adapter.get_forecast_weather("Madrid", days=2)

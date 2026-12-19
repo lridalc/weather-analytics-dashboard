@@ -14,13 +14,17 @@ from weather_analytics_dashboard.application import (
     GetQueryHistoryService,
 )
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
-from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
+from weather_analytics_dashboard.config.constants import (
+    MAX_HISTORY_ENTRIES_PER_PLACE,
+    MAX_RETRY_WAIT_SECONDS,
+)
 from weather_analytics_dashboard.domain import (
     HistoryRepositoryPort,
     WeatherProviderPort,
 )
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
+from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -90,21 +94,30 @@ def bootstrap(settings: Settings | None = None) -> Container:
     logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
-    # No retries until v0.5.0: a failed call raises WeatherProviderUnavailableError.
     # Redirects are not followed: adapters treat 3xx as an invalid response.
     http_client = httpx.AsyncClient(
         timeout=settings.request_timeout_seconds,
         follow_redirects=False,
     )
+    # One instance for every outbound call, so the rate limit is global. It retries
+    # transient failures (transport errors, 5xx); RETRY_MAX_ATTEMPTS=0 disables
+    # the retries.
+    api_client = HttpClient(
+        http_client,
+        max_retries=settings.retry_max_attempts,
+        initial_wait_seconds=settings.retry_initial_wait_seconds,
+        max_wait_seconds=MAX_RETRY_WAIT_SECONDS,
+        rate_limiter=RateLimiter(settings.rate_limit_rpm),
+    )
     geocoding_service = GeocodingService(
-        http_client=http_client,
+        http_client=api_client,
         base_url=settings.geocoding_api_url,
         cache_ttl_seconds=settings.cache_ttl_geocoding_seconds,
         cache_max_size=settings.cache_max_size,
     )
 
     weather_provider = OpenMeteoAdapter(
-        http_client=http_client,
+        http_client=api_client,
         base_url=settings.weather_api_url,
         geocoding_service=geocoding_service,
     )

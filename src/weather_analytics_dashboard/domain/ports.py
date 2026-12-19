@@ -32,10 +32,10 @@ class WeatherProviderPort(Protocol):
 
         Raises:
             LocationNotFoundError: If the location cannot be resolved.
-            WeatherProviderUnavailableError: If the provider is temporarily unavailable.
-            WeatherProviderInvalidRequestError: If the request is malformed.
-            WeatherProviderInvalidResponseError: If the response cannot be understood.
-            WeatherProviderRateLimitError: If the rate limit is exceeded.
+            ProviderUnavailableError: If the provider is temporarily unavailable.
+            ProviderInvalidRequestError: If the request is malformed.
+            ProviderInvalidResponseError: If the response cannot be understood.
+            ProviderRateLimitError: If the rate limit is exceeded.
         """
         ...
 
@@ -57,10 +57,10 @@ class WeatherProviderPort(Protocol):
 
         Raises:
             LocationNotFoundError: If the location cannot be resolved.
-            WeatherProviderUnavailableError: If the provider is temporarily unavailable.
-            WeatherProviderInvalidRequestError: If the request is malformed.
-            WeatherProviderInvalidResponseError: If the response cannot be understood.
-            WeatherProviderRateLimitError: If the rate limit is exceeded.
+            ProviderUnavailableError: If the provider is temporarily unavailable.
+            ProviderInvalidRequestError: If the request is malformed.
+            ProviderInvalidResponseError: If the response cannot be understood.
+            ProviderRateLimitError: If the rate limit is exceeded.
         """
         ...
 

@@ -10,10 +10,10 @@ from weather_analytics_dashboard.domain import (
     DomainError,
     HistoryStorageError,
     LocationNotFoundError,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
 )
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
@@ -27,10 +27,10 @@ logger = logging.getLogger(__name__)
 # is down and 502 when it answers something the app cannot read.
 _HTTP_STATUSES: dict[type[Exception], int] = {
     LocationNotFoundError: status.HTTP_404_NOT_FOUND,
-    WeatherProviderRateLimitError: status.HTTP_503_SERVICE_UNAVAILABLE,
-    WeatherProviderUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
-    WeatherProviderInvalidResponseError: status.HTTP_502_BAD_GATEWAY,
-    WeatherProviderInvalidRequestError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    ProviderRateLimitError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    ProviderUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    ProviderInvalidResponseError: status.HTTP_502_BAD_GATEWAY,
+    ProviderInvalidRequestError: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
 
 

@@ -75,7 +75,7 @@ Served by the same application as the API, at the root URL (`/`).
 
 - Automatic retry on transient external API failures
 - Exponential backoff strategy
-- Configurable: max attempts and initial wait time
+- Configurable: number of retries and initial wait time
 - Applies only to recoverable errors (network timeouts, 5xx responses)
 
 ### Query History Storage
@@ -151,7 +151,7 @@ Served by the same application as the API, at the root URL (`/`).
 | `CACHE_TTL_GEOCODING_SECONDS` | Geocoding TTL (seconds)   | 604800          |
 | `CACHE_MAX_SIZE`              | Max cache entries         | 100             |
 | `REQUEST_TIMEOUT_SECONDS`     | Request timeout seconds   | 10              |
-| `RETRY_MAX_ATTEMPTS`          | Max retry attempts        | 3               |
+| `RETRY_MAX_ATTEMPTS`          | Retries after the first   | 2               |
 | `RETRY_INITIAL_WAIT_SECONDS`  | Initial backoff (seconds) | 1               |
 | `HISTORY_DATABASE_PATH`       | Query history SQLite file | data/history.db |
 | `ENVIRONMENT`                 | Environment               | dev             |

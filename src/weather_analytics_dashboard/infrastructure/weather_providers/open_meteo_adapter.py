@@ -3,19 +3,16 @@
 import math
 from datetime import UTC, date, datetime
 
-import httpx
-
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     ForecastData,
+    ProviderInvalidResponseError,
     WeatherData,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
+from weather_analytics_dashboard.infrastructure.http import HttpClient
 
+_API_NAME = "Weather API"
 _TEMPERATURE_VARIABLE = "temperature_2m"
 _MIN_TEMPERATURE_VARIABLE = "temperature_2m_min"
 _MAX_TEMPERATURE_VARIABLE = "temperature_2m_max"
@@ -37,14 +34,15 @@ class OpenMeteoAdapter:
 
     def __init__(
         self,
-        http_client: httpx.AsyncClient,
+        http_client: HttpClient,
         base_url: str,
         geocoding_service: GeocodingService,
     ) -> None:
         """Initialize the adapter.
 
         Args:
-            http_client: Shared HTTP client, configured and closed by its owner.
+            http_client: Shared HTTP client, which retries transient failures and
+                enforces the rate limit.
             base_url: Weather API base URL, without a trailing slash.
             geocoding_service: Service that turns location names into coordinates
                 and the place found.
@@ -71,12 +69,13 @@ class OpenMeteoAdapter:
 
         Raises:
             LocationNotFoundError: Geocoding found no match for the location.
-            WeatherProviderRateLimitError: Either API answered HTTP 429.
-            WeatherProviderInvalidRequestError: Either API rejected the request
+            ProviderRateLimitError: Either API answered HTTP 429 or the local rate
+                limit was reached.
+            ProviderInvalidRequestError: Either API rejected the request
                 with another 4xx.
-            WeatherProviderUnavailableError: Either API failed with a 5xx or could
-                not be reached; there are no retries.
-            WeatherProviderInvalidResponseError: Either API answered a redirect or
+            ProviderUnavailableError: Either API failed with a 5xx or could
+                not be reached, after the HttpClient has retried it.
+            ProviderInvalidResponseError: Either API answered a redirect or
                 an unusable body (from the weather API, one without a valid
                 "current" block).
         """
@@ -119,12 +118,13 @@ class OpenMeteoAdapter:
 
         Raises:
             LocationNotFoundError: Geocoding found no match for the location.
-            WeatherProviderRateLimitError: Either API answered HTTP 429.
-            WeatherProviderInvalidRequestError: Either API rejected the request
+            ProviderRateLimitError: Either API answered HTTP 429 or the local rate
+                limit was reached.
+            ProviderInvalidRequestError: Either API rejected the request
                 with another 4xx (such as a number of days out of range).
-            WeatherProviderUnavailableError: Either API failed with a 5xx or could
-                not be reached; there are no retries.
-            WeatherProviderInvalidResponseError: Either API answered a redirect or
+            ProviderUnavailableError: Either API failed with a 5xx or could
+                not be reached, after the HttpClient has retried it.
+            ProviderInvalidResponseError: Either API answered a redirect or
                 an unusable body (from the weather API, one without a valid
                 "daily" block).
         """
@@ -146,68 +146,19 @@ class OpenMeteoAdapter:
         )
 
     async def _fetch(self, params: dict[str, float | str]) -> object:
-        """Request the weather API and return its decoded body, still unchecked.
-
-        Raises:
-            WeatherProviderRateLimitError: The API answered HTTP 429.
-            WeatherProviderInvalidRequestError: The API rejected the request with
-                another 4xx.
-            WeatherProviderUnavailableError: The API failed with a 5xx or could
-                not be reached.
-            WeatherProviderInvalidResponseError: The API answered a redirect or a
-                body that is not JSON.
-        """
-        try:
-            response = await self._http_client.get(self._forecast_url, params=params)
-        except httpx.TransportError as error:
-            raise WeatherProviderUnavailableError(
-                f"Weather API unreachable: {type(error).__name__}"
-            ) from error
-        except httpx.DecodingError as error:  # a RequestError, not a TransportError
-            raise WeatherProviderInvalidResponseError(
-                f"Weather API returned an undecodable body: {type(error).__name__}"
-            ) from error
-        _raise_for_error_status(response)
-        return _decode_json(response)
-
-
-def _raise_for_error_status(response: httpx.Response) -> None:
-    """Translate any non-2xx response into the matching domain exception."""
-    if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-        raise WeatherProviderRateLimitError()
-    if response.is_client_error:
-        raise WeatherProviderInvalidRequestError(
-            f"Weather API rejected the request: HTTP {response.status_code}"
+        """Request the weather API and return its decoded body, still unchecked."""
+        return await self._http_client.get_json(
+            self._forecast_url, params, api_name=_API_NAME
         )
-    if response.is_server_error:
-        raise WeatherProviderUnavailableError(
-            f"Weather API failed: HTTP {response.status_code}"
-        )
-    if not response.is_success:  # 1xx or 3xx: redirects are not followed
-        raise WeatherProviderInvalidResponseError(
-            f"Weather API returned an unexpected HTTP {response.status_code}"
-        )
-
-
-def _decode_json(response: httpx.Response) -> object:
-    """Parse the response body, whose shape is still unchecked."""
-    try:
-        return response.json()
-    except ValueError as error:  # JSONDecodeError or UnicodeDecodeError
-        raise WeatherProviderInvalidResponseError(
-            f"Weather API returned a non-JSON body: {type(error).__name__}"
-        ) from error
 
 
 def _block(payload: object, name: str) -> dict[str, object]:
     """Extract the named object ("current" or "daily") that holds the variables."""
     if not isinstance(payload, dict):
-        raise WeatherProviderInvalidResponseError(
-            "Weather API payload is not a JSON object"
-        )
+        raise ProviderInvalidResponseError("Weather API payload is not a JSON object")
     block = payload.get(name)
     if not isinstance(block, dict):
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f'Weather API payload has no "{name}" object'
         )
     return block
@@ -219,7 +170,7 @@ def _read_daily_forecasts(daily: dict[str, object]) -> tuple[DailyForecast, ...]
     minimums, maximums, means = (_daily_list(daily, name) for name in _DAILY_VARIABLES)
     # zip would stop at the shortest list and silently drop days.
     if not len(days) == len(minimums) == len(maximums) == len(means):
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             'Weather API "daily" lists have different lengths'
         )
     # The last local day may reach past the model's horizon and come with no values
@@ -230,9 +181,7 @@ def _read_daily_forecasts(daily: dict[str, object]) -> tuple[DailyForecast, ...]
     ):
         kept -= 1
     if not kept:
-        raise WeatherProviderInvalidResponseError(
-            'Weather API "daily" has no day with data'
-        )
+        raise ProviderInvalidResponseError('Weather API "daily" has no day with data')
     return tuple(
         DailyForecast(
             date=_to_date(day),
@@ -250,22 +199,20 @@ def _daily_list(daily: dict[str, object], name: str) -> list[object]:
     """Extract one of the parallel lists of the "daily" block."""
     values = daily.get(name)
     if not isinstance(values, list):
-        raise WeatherProviderInvalidResponseError(
-            f'Weather API "daily" has no "{name}" list'
-        )
+        raise ProviderInvalidResponseError(f'Weather API "daily" has no "{name}" list')
     return values
 
 
 def _to_date(value: object) -> date:
     """Check that a daily "time" value is an ISO 8601 date (YYYY-MM-DD)."""
     if not isinstance(value, str):
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             'Weather API "daily" has a "time" that is not text'
         )
     try:
         return date.fromisoformat(value)
     except ValueError as error:
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f'Weather API "daily" time is not an ISO 8601 date: {value!r}'
         ) from error
 
@@ -274,19 +221,15 @@ def _to_temperature(value: object, variable: str) -> float:
     """Check that a value of the named variable is a finite JSON number."""
     # bool is a subclass of int in Python, so a JSON true would pass as 1 otherwise.
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise WeatherProviderInvalidResponseError(
-            f'Weather API "{variable}" is not a number'
-        )
+        raise ProviderInvalidResponseError(f'Weather API "{variable}" is not a number')
     try:
         temperature = float(value)
     except OverflowError as error:  # JSON integers have no size limit
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f'Weather API "{variable}" is out of range'
         ) from error
     if not math.isfinite(temperature):
-        raise WeatherProviderInvalidResponseError(
-            f'Weather API "{variable}" is not finite'
-        )
+        raise ProviderInvalidResponseError(f'Weather API "{variable}" is not finite')
     return temperature
 
 
@@ -294,13 +237,11 @@ def _read_time(current: dict[str, object]) -> datetime:
     """Read the observation time: ISO 8601 in UTC, without a timezone."""
     value = current.get("time")
     if not isinstance(value, str):
-        raise WeatherProviderInvalidResponseError(
-            'Weather API "current" has no "time" text'
-        )
+        raise ProviderInvalidResponseError('Weather API "current" has no "time" text')
     try:
         timestamp = datetime.fromisoformat(value)
     except ValueError as error:
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f'Weather API "time" is not ISO 8601: {value!r}'
         ) from error
     # Open-Meteo sends UTC without an offset: label it. An offset, if one ever

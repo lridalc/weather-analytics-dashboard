@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from weather_analytics_dashboard import bootstrap as bootstrap_module
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
@@ -18,15 +19,22 @@ from weather_analytics_dashboard.application import (
 )
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.config.constants import MAX_RETRY_WAIT_SECONDS
 from weather_analytics_dashboard.domain import (
     HistoryEntry,
+    ProviderRateLimitError,
     ResolvedLocation,
     WeatherData,
 )
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
+from weather_analytics_dashboard.infrastructure.http import HttpClient
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
+
+MADRID_GEOCODING = {
+    "results": [{"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}]
+}
 
 
 class TestContainer:
@@ -178,6 +186,77 @@ class TestWiring:
             ("weather.test", "/v1/forecast"),
         ]
         assert weather.temperature == 8.5
+
+    async def test_provider_retries_a_transient_failure_from_settings(
+        self, isolated_settings, httpx_mock
+    ):
+        """The wired provider should retry a 5xx as many times as the settings say."""
+        settings = isolated_settings(
+            retry_max_attempts=1,
+            retry_initial_wait_seconds=0,
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        httpx_mock.add_response(json=MADRID_GEOCODING)
+        httpx_mock.add_response(status_code=503)
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            weather = await container.weather_provider.get_current_weather("Madrid")
+        finally:
+            await container.aclose()
+
+        assert weather.temperature == 8.5
+        weather_requests = [
+            r for r in httpx_mock.get_requests() if r.url.host == "weather.test"
+        ]
+        assert len(weather_requests) == 2
+
+    async def test_http_client_gets_its_retry_settings(
+        self, isolated_settings, monkeypatch
+    ):
+        """The shared client should get both retry settings and the wait cap."""
+        built: list[dict[str, object]] = []
+
+        class RecordingHttpClient(HttpClient):
+            def __init__(self, *args, **kwargs):
+                built.append(kwargs)
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr(bootstrap_module, "HttpClient", RecordingHttpClient)
+        settings = isolated_settings(retry_max_attempts=4, retry_initial_wait_seconds=3)
+
+        container = bootstrap(settings=settings)
+        await container.aclose()
+
+        (kwargs,) = built
+        assert kwargs["max_retries"] == 4
+        assert kwargs["initial_wait_seconds"] == 3
+        assert kwargs["max_wait_seconds"] == MAX_RETRY_WAIT_SECONDS
+
+    async def test_rate_limit_from_settings_is_shared_by_both_services(
+        self, isolated_settings, httpx_mock
+    ):
+        """One request per minute should let geocoding through and stop the weather."""
+        settings = isolated_settings(
+            rate_limit_rpm=1,
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        httpx_mock.add_response(json=MADRID_GEOCODING)
+        container = bootstrap(settings=settings)
+
+        try:
+            with pytest.raises(ProviderRateLimitError):
+                await container.weather_provider.get_current_weather("Madrid")
+        finally:
+            await container.aclose()
+
+        requested = [r.url.host for r in httpx_mock.get_requests()]
+        assert requested == ["geocoding.test"]
 
     async def test_current_weather_query_is_saved_to_the_history_repository(
         self, settings, httpx_mock
