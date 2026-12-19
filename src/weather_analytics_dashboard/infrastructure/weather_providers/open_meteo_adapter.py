@@ -3,19 +3,16 @@
 import math
 from datetime import UTC, date, datetime
 
-import httpx
-
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     ForecastData,
-    ProviderInvalidRequestError,
     ProviderInvalidResponseError,
-    ProviderRateLimitError,
-    ProviderUnavailableError,
     WeatherData,
 )
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
+from weather_analytics_dashboard.infrastructure.http import HttpClient
 
+_API_NAME = "Weather API"
 _TEMPERATURE_VARIABLE = "temperature_2m"
 _MIN_TEMPERATURE_VARIABLE = "temperature_2m_min"
 _MAX_TEMPERATURE_VARIABLE = "temperature_2m_max"
@@ -37,14 +34,15 @@ class OpenMeteoAdapter:
 
     def __init__(
         self,
-        http_client: httpx.AsyncClient,
+        http_client: HttpClient,
         base_url: str,
         geocoding_service: GeocodingService,
     ) -> None:
         """Initialize the adapter.
 
         Args:
-            http_client: Shared HTTP client, configured and closed by its owner.
+            http_client: Shared HTTP client, which retries transient failures and
+                enforces the rate limit.
             base_url: Weather API base URL, without a trailing slash.
             geocoding_service: Service that turns location names into coordinates
                 and the place found.
@@ -71,11 +69,12 @@ class OpenMeteoAdapter:
 
         Raises:
             LocationNotFoundError: Geocoding found no match for the location.
-            ProviderRateLimitError: Either API answered HTTP 429.
+            ProviderRateLimitError: Either API answered HTTP 429 or the local rate
+                limit was reached.
             ProviderInvalidRequestError: Either API rejected the request
                 with another 4xx.
             ProviderUnavailableError: Either API failed with a 5xx or could
-                not be reached; there are no retries.
+                not be reached, after the HttpClient has retried it.
             ProviderInvalidResponseError: Either API answered a redirect or
                 an unusable body (from the weather API, one without a valid
                 "current" block).
@@ -119,11 +118,12 @@ class OpenMeteoAdapter:
 
         Raises:
             LocationNotFoundError: Geocoding found no match for the location.
-            ProviderRateLimitError: Either API answered HTTP 429.
+            ProviderRateLimitError: Either API answered HTTP 429 or the local rate
+                limit was reached.
             ProviderInvalidRequestError: Either API rejected the request
                 with another 4xx (such as a number of days out of range).
             ProviderUnavailableError: Either API failed with a 5xx or could
-                not be reached; there are no retries.
+                not be reached, after the HttpClient has retried it.
             ProviderInvalidResponseError: Either API answered a redirect or
                 an unusable body (from the weather API, one without a valid
                 "daily" block).
@@ -146,57 +146,10 @@ class OpenMeteoAdapter:
         )
 
     async def _fetch(self, params: dict[str, float | str]) -> object:
-        """Request the weather API and return its decoded body, still unchecked.
-
-        Raises:
-            ProviderRateLimitError: The API answered HTTP 429.
-            ProviderInvalidRequestError: The API rejected the request with
-                another 4xx.
-            ProviderUnavailableError: The API failed with a 5xx or could
-                not be reached.
-            ProviderInvalidResponseError: The API answered a redirect or a
-                body that is not JSON.
-        """
-        try:
-            response = await self._http_client.get(self._forecast_url, params=params)
-        except httpx.TransportError as error:
-            raise ProviderUnavailableError(
-                f"Weather API unreachable: {type(error).__name__}"
-            ) from error
-        except httpx.DecodingError as error:  # a RequestError, not a TransportError
-            raise ProviderInvalidResponseError(
-                f"Weather API returned an undecodable body: {type(error).__name__}"
-            ) from error
-        _raise_for_error_status(response)
-        return _decode_json(response)
-
-
-def _raise_for_error_status(response: httpx.Response) -> None:
-    """Translate any non-2xx response into the matching domain exception."""
-    if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-        raise ProviderRateLimitError()
-    if response.is_client_error:
-        raise ProviderInvalidRequestError(
-            f"Weather API rejected the request: HTTP {response.status_code}"
+        """Request the weather API and return its decoded body, still unchecked."""
+        return await self._http_client.get_json(
+            self._forecast_url, params, api_name=_API_NAME
         )
-    if response.is_server_error:
-        raise ProviderUnavailableError(
-            f"Weather API failed: HTTP {response.status_code}"
-        )
-    if not response.is_success:  # 1xx or 3xx: redirects are not followed
-        raise ProviderInvalidResponseError(
-            f"Weather API returned an unexpected HTTP {response.status_code}"
-        )
-
-
-def _decode_json(response: httpx.Response) -> object:
-    """Parse the response body, whose shape is still unchecked."""
-    try:
-        return response.json()
-    except ValueError as error:  # JSONDecodeError or UnicodeDecodeError
-        raise ProviderInvalidResponseError(
-            f"Weather API returned a non-JSON body: {type(error).__name__}"
-        ) from error
 
 
 def _block(payload: object, name: str) -> dict[str, object]:

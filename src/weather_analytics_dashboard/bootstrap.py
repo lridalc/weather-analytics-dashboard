@@ -21,6 +21,7 @@ from weather_analytics_dashboard.domain import (
 )
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
+from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -96,15 +97,22 @@ def bootstrap(settings: Settings | None = None) -> Container:
         timeout=settings.request_timeout_seconds,
         follow_redirects=False,
     )
+    # One instance for every outbound call, so the rate limit is global.
+    api_client = HttpClient(
+        http_client,
+        max_retries=0,
+        initial_wait_seconds=0,
+        rate_limiter=RateLimiter(settings.rate_limit_rpm),
+    )
     geocoding_service = GeocodingService(
-        http_client=http_client,
+        http_client=api_client,
         base_url=settings.geocoding_api_url,
         cache_ttl_seconds=settings.cache_ttl_geocoding_seconds,
         cache_max_size=settings.cache_max_size,
     )
 
     weather_provider = OpenMeteoAdapter(
-        http_client=http_client,
+        http_client=api_client,
         base_url=settings.weather_api_url,
         geocoding_service=geocoding_service,
     )

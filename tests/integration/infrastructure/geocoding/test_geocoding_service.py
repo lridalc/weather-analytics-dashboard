@@ -26,7 +26,10 @@ from weather_analytics_dashboard.infrastructure.geocoding import (
     Coordinates,
     GeocodingService,
 )
+from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 
+# High enough that no test reaches the local rate limit.
+UNREACHABLE_RATE_LIMIT = 1_000_000
 BASE_URL = "https://geocoding.test/v1"
 CACHE_TTL_SECONDS = 10
 MADRID_COORDINATES = Coordinates(latitude=40.4165, longitude=-3.70256)
@@ -62,10 +65,21 @@ def add_location(
 
 
 @pytest.fixture
-async def http_client():
+async def httpx_client():
     """Create the HTTP client that GeocodingService receives by injection."""
     async with httpx.AsyncClient() as client:
         yield client
+
+
+@pytest.fixture
+def http_client(httpx_client):
+    """Wrap the httpx client as the service receives it: no retries, no limit hit."""
+    return HttpClient(
+        httpx_client,
+        max_retries=0,
+        initial_wait_seconds=0,
+        rate_limiter=RateLimiter(UNREACHABLE_RATE_LIMIT),
+    )
 
 
 @pytest.fixture
@@ -282,10 +296,10 @@ class TestErrorTranslation:
         ],
         ids=["connect_timeout", "read_timeout", "connect_error"],
     )
-    async def test_transport_failure_raises_unavailable_without_retrying(
+    async def test_transport_failure_raises_unavailable(
         self, service, httpx_mock, transport_error
     ):
-        """Service should fail on the first attempt: retries arrive in v0.5.0."""
+        """Service should let the HttpClient's error through (retries are its own)."""
         httpx_mock.add_exception(transport_error, url=search_url("Madrid"))
 
         with pytest.raises(ProviderUnavailableError):
