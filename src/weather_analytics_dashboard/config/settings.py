@@ -3,6 +3,7 @@
 import logging
 import sys
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, field_validator
@@ -13,6 +14,7 @@ from .constants import (
     DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
     DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
+    DEFAULT_HISTORY_DATABASE_PATH,
     DEFAULT_LOG_LEVEL,
     DEFAULT_RATE_LIMIT_RPM,
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -115,6 +117,16 @@ class Settings(BaseSettings):
             "no delay)"
         ),
         ge=0,
+    )
+
+    # History
+    history_database_path: Path = Field(
+        default=DEFAULT_HISTORY_DATABASE_PATH,
+        title="History database path",
+        description=(
+            "SQLite file that keeps the query history; its folder is created on "
+            "first use"
+        ),
     )
 
     # Observability

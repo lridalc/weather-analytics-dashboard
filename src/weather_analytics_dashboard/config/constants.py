@@ -1,5 +1,6 @@
 """Default configuration constants for Weather Analytics Dashboard."""
 
+from pathlib import Path
 from typing import Literal
 
 # Rate limiting defaults
@@ -28,6 +29,8 @@ DEFAULT_FORECAST_DAYS = 5
 # History
 # Entries kept per resolved place; the oldest query goes first (FIFO by queried_at).
 MAX_HISTORY_ENTRIES_PER_PLACE = 10
+# Relative to the working directory, like the .env file.
+DEFAULT_HISTORY_DATABASE_PATH = Path("data/history.db")
 
 # Observability defaults
 type Environment = Literal["dev", "test", "prod"]

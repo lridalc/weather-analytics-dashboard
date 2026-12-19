@@ -11,6 +11,7 @@ from weather_analytics_dashboard.config.constants import (
     DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
     DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
+    DEFAULT_HISTORY_DATABASE_PATH,
     DEFAULT_LOG_LEVEL,
     DEFAULT_RATE_LIMIT_RPM,
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -33,6 +34,7 @@ class TestOverrides:
         monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", "2")
         monkeypatch.setenv("ENVIRONMENT", "prod")
         monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+        monkeypatch.setenv("HISTORY_DATABASE_PATH", "/var/lib/wad/history.db")
 
         settings = Settings()
 
@@ -45,6 +47,7 @@ class TestOverrides:
         assert settings.retry_initial_wait_seconds == 2
         assert settings.environment == "prod"
         assert settings.log_level == "DEBUG"
+        assert settings.history_database_path == Path("/var/lib/wad/history.db")
 
     def test_kwargs_override_environment_variables(self, monkeypatch):
         """Direct kwargs should take precedence over environment variables."""
@@ -101,6 +104,7 @@ class TestDefaults:
         assert settings.retry_initial_wait_seconds == DEFAULT_RETRY_INITIAL_WAIT_SECONDS
         assert settings.environment == DEFAULT_ENVIRONMENT
         assert settings.log_level == DEFAULT_LOG_LEVEL
+        assert settings.history_database_path == DEFAULT_HISTORY_DATABASE_PATH
 
 
 class TestNumericTypes:
