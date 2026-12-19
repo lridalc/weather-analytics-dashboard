@@ -373,9 +373,11 @@ The current structure is the foundational layer. The system will evolve incremen
 │
 ├── src/weather_analytics_dashboard/
 │   ├── application/                       # Use cases (business workflows)
-│   │   └── services/
-│   │       ├── get_current_weather.py
-│   │       └── get_forecast_weather.py
+│   │   ├── services/
+│   │   │   ├── get_current_weather.py
+│   │   │   ├── get_forecast_weather.py
+│   │   │   └── get_query_history.py
+│   │   └── query_outcome.py               # Result of a query and whether it was saved
 │   ├── config/                            # Configuration, settings, constants, and exceptions
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -388,6 +390,10 @@ The current structure is the foundational layer. The system will evolve incremen
 │   ├── infrastructure/                    # External systems (DB, APIs, cache)
 │   │   ├── geocoding/
 │   │   │   └── geocoding_service.py       # Shared geocoding with in-memory cache
+│   │   ├── history/                       # Query history in SQLite (SQLAlchemy + aiosqlite)
+│   │   │   ├── records.py
+│   │   │   ├── serialization.py
+│   │   │   └── sqlite_history_repository.py
 │   │   └── weather_providers/
 │   │       └── open_meteo_adapter.py
 │   ├── presentation/                      # Interfaces (API + CLI)
@@ -401,15 +407,18 @@ The current structure is the foundational layer. The system will evolve incremen
 │   │   │   └── schemas/
 │   │   │       ├── errors.py
 │   │   │       ├── health.py
+│   │   │       ├── history.py
 │   │   │       └── weather.py
 │   │   ├── cli/
 │   │   │   └── main.py
 │   │   ├── errors.py                      # Error codes shared by every interface
+│   │   ├── history.py                     # History grouping shared by every interface
 │   │   └── validation.py                  # Input rules shared by every interface
 │   ├── bootstrap.py                       # Dependency injection and app initialization
 │   └── main.py                            # Application entry point
 │
 ├── tests/
+│   ├── contracts/                         # Port contracts, run against every implementation
 │   ├── integration/                       # Integration tests (API, DB)
 │   │   ├── bootstrap/
 │   │   ├── config/
@@ -421,6 +430,7 @@ The current structure is the foundational layer. The system will evolve incremen
 │   ├── unit/                              # Unit tests (services, config, shared rules)
 │   │   ├── application/
 │   │   ├── config/
+│   │   ├── domain/
 │   │   └── presentation/
 │   └── conftest.py                        # Pytest fixtures and configuration
 │
