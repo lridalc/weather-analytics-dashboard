@@ -79,3 +79,10 @@ class ForecastWeatherResponse(BaseModel):
             " missing if the provider has no data for them yet."
         )
     )
+    saved_to_history: bool = Field(
+        description=(
+            "Whether the query was saved to the history. False if the history could"
+            " not be written; the forecast is returned all the same."
+        ),
+        examples=[True],
+    )

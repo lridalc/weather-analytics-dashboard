@@ -215,8 +215,10 @@ async def get_forecast_weather(
     """Daily forecast endpoint.
 
     Returns:
-        ForecastWeatherResponse: Requested location, place found and one entry per
-            day.
+        ForecastWeatherResponse: Requested location, place found, one entry per
+            day and whether the query was saved to the history.
     """
-    forecast = await service.execute(location, days, country_code=country_code)
-    return ForecastWeatherResponse.model_validate(forecast)
+    outcome = await service.execute(location, days, country_code=country_code)
+    return ForecastWeatherResponse.model_validate(
+        {**asdict(outcome.result), "saved_to_history": outcome.saved}
+    )

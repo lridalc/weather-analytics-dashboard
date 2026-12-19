@@ -176,6 +176,42 @@ class TestWiring:
         assert entry.result == outcome.result
         assert entry.queried_at.tzinfo is UTC
 
+    async def test_forecast_query_is_saved_to_the_history_repository(
+        self, settings, httpx_mock
+    ):
+        """The wired forecast use case should save each query to the history too."""
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={
+                "daily": {
+                    "time": ["2026-12-19"],
+                    "temperature_2m_min": [1.0],
+                    "temperature_2m_max": [9.0],
+                    "temperature_2m_mean": [5.0],
+                }
+            }
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            outcome = await container.get_forecast_weather_service.execute(
+                "Madrid", days=1
+            )
+            entries = await container.history_repository.get_last("Madrid")
+        finally:
+            await container.aclose()
+
+        assert outcome.saved
+        (entry,) = entries
+        assert entry.result == outcome.result
+        assert entry.queried_at.tzinfo is UTC
+
     def test_http_client_uses_request_timeout_from_settings(self, isolated_settings):
         """The shared HTTP client should time out after request_timeout_seconds."""
         settings = isolated_settings(request_timeout_seconds=7)

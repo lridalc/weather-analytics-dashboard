@@ -104,7 +104,7 @@ async def _get_weather(
 
 async def _get_forecast(
     container: Container, location: str, days: int, country_code: str | None
-) -> ForecastData:
+) -> QueryOutcome[ForecastData]:
     try:
         return await container.get_forecast_weather_service.execute(
             location, days, country_code=country_code
@@ -225,7 +225,7 @@ def forecast(
         # command never opens the HTTP client. Tests hand in a double instead.
         if container is None:
             container = bootstrap()
-        result = asyncio.run(_get_forecast(container, location, days, country_code))
+        outcome = asyncio.run(_get_forecast(container, location, days, country_code))
     except DomainError as exc:
         _log_domain_error(exc)
         _fail(exc)
@@ -235,6 +235,7 @@ def forecast(
     except Exception as exc:
         logger.exception("Unexpected error while running the command")
         _fail(exc)
+    result = outcome.result
     click.echo(_format_place(result.resolved_location))
     for line in _format_forecast_table(result.daily_forecasts):
         click.echo(line)
@@ -245,3 +246,5 @@ def forecast(
             "shown; the provider has no data for the rest yet.",
             err=True,
         )
+    if not outcome.saved:
+        _note_not_saved()

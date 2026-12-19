@@ -115,10 +115,16 @@ def bootstrap(settings: Settings | None = None) -> Container:
         history_engine, MAX_HISTORY_ENTRIES_PER_PLACE
     )
 
+    # One clock for both use cases: the real time, aware and in UTC.
+    def clock() -> datetime:
+        return datetime.now(UTC)
+
     get_current_weather_service = GetCurrentWeatherService(
-        weather_provider, history_repository, clock=lambda: datetime.now(UTC)
+        weather_provider, history_repository, clock
     )
-    get_forecast_weather_service = GetForecastWeatherService(weather_provider)
+    get_forecast_weather_service = GetForecastWeatherService(
+        weather_provider, history_repository, clock
+    )
 
     container = Container(
         settings=settings,
