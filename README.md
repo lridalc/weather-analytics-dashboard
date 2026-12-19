@@ -129,8 +129,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] History domain contracts (port + models)
 - [x] SQLite repository with aiosqlite
 - [x] FIFO eviction (max 10 entries per place found)
-- [ ] History retrieval service
-- [ ] Automatic query persistence on current
+- [x] History retrieval service
+- [x] Automatic query persistence (current weather and forecast)
 - [ ] `/weather/history` endpoint with error mapping
 - [ ] CLI: `weather history <location>`
 
@@ -221,6 +221,8 @@ Date           Min    Max    Avg (°C)
 2026-12-07     1.1   12.2    5.6
 ```
 
+Every query that succeeds is saved to the history. If it cannot be saved, the command still prints the weather and exits with 0, and a note on stderr says so (`Note: this query could not be saved to the history.`).
+
 Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by each command's `--help`):
 
 | Exit code | Error code           |
@@ -278,6 +280,8 @@ From a user perspective, both contribute to performance optimization.
 ### 📜 Query History
 
 - SQLite persistence
+- Every successful query saved automatically, current weather and forecasts
+- A history that cannot be written never fails the query: the response says it was not saved
 - Last 10 queries per place found
 - FIFO eviction
 - Survives restarts
@@ -441,9 +445,12 @@ GET /weather/current?location=London&country_code=GB
     "country_code": "GB"
   },
   "temperature": 18.5,
-  "timestamp": "2026-04-08T12:00:00Z"
+  "timestamp": "2026-04-08T12:00:00Z",
+  "saved_to_history": true
 }
 ```
+
+`saved_to_history` is always present: `false` means the history could not be written, and the weather is returned all the same.
 
 ---
 
@@ -476,7 +483,8 @@ GET /weather/forecast?location=London&country_code=GB&days=2
       "max_temperature": 18.2,
       "avg_temperature": 14.9
     }
-  ]
+  ],
+  "saved_to_history": true
 }
 ```
 

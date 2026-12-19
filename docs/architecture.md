@@ -247,6 +247,10 @@ User → API/CLI/Web → Application → WeatherProvider → (Decorator Cache) �
 - GetForecastWeatherService
 - GetQueryHistoryService
 
+The two weather services save every query that succeeds to the history, after the provider returns; a query the provider fails is not saved. They return the result together with whether it was saved, so each interface can tell the user, and the domain models stay as they are. The time saved is when the user asked: the services read it from a clock passed in at start up, just before calling the provider, so tests can fix it without touching the system clock.
+
+The history service returns the entries that match a location as one list, most recent first, with current weather and forecasts mixed. Grouping them by place is left to each interface.
+
 ---
 
 ## Domain Models
@@ -322,7 +326,7 @@ The error code is an interface concern, like the HTTP status, so it is decided a
 
 Infrastructure failures never leak to clients: provider and internal errors carry generic messages, and the details go only to the logs. The same error taxonomy is applied consistently across all three interfaces.
 
-A failure of the history storage is a domain error of its own, not a provider error, raised by the repository when the history cannot be saved or read. When reading fails, it becomes `INTERNAL_ERROR` with the generic message. When saving fails after a successful query, the query still succeeds: the service logs it and returns the weather with a notice that it was not saved.
+A failure of the history storage is a domain error of its own, not a provider error, raised by the repository when the history cannot be saved or read. When reading fails, it becomes `INTERNAL_ERROR` with the generic message. When saving fails after a successful query, the query still succeeds: the service logs a warning and returns the weather marked as not saved. The API response says `saved_to_history: false` and the CLI adds a note on stderr. The warning is one line with the root cause of the failure (for example, a file that cannot be opened) and no traceback, because in the CLI it shares the terminal with a command that worked, and the database wrapper above that cause carries the SQL statement and its values. Only a storage failure is handled this way: any other error while saving is a bug, and it ends in `INTERNAL_ERROR` instead of hiding behind a successful response.
 
 Input validation follows the same pattern. The rules for a location, a country code and a number of forecast days (trimming, length limits, two-letter format, upper case, a whole number within the provider's range) live in a single presentation module shared by the three interfaces. Each rule returns the normalized value or raises an error with the message for the user, and each interface only turns that error into its own kind of rejection (an `INVALID_INPUT` response for the API, a usage error with exit code 2 for the CLI), so the three interfaces accept the same input and explain a rejection with the same words.
 

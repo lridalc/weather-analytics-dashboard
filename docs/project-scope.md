@@ -38,6 +38,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 
 - Current: temperature in Celsius, plus the name, region and country code of the resolved location
 - Forecast: min, max, avg per day, plus the resolved location, as in Current
+- Current and Forecast: whether the query was saved to the history
 - History: timestamps + past results
 - Consistent JSON responses
 
@@ -80,6 +81,7 @@ Served by the same application as the API, at the root URL (`/`).
 ### Query History Storage
 
 - Store each successful weather query locally
+- A failure to save never fails the query: the weather is returned, marked as not saved
 - Record includes: when the query was made and its result: the location as requested, the place found and the current weather or the forecast
 - Maximum 10 most recent entries per place found (FIFO eviction)
 - A search matches the text with the location as requested or the name of the place found, and returns every entry of the places that match
