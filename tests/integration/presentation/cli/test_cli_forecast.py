@@ -38,6 +38,7 @@
 # - explains an invalid configuration and exits with 1 without a traceback
 # - logs no traceback for a configuration error on its own (bootstrap replaced)
 
+from dataclasses import replace
 from datetime import date
 from unittest.mock import create_autospec
 
@@ -78,7 +79,7 @@ def forecast_service():
         resolved_location=ResolvedLocation(
             name="Atlantis", region="Western Cape", country_code="ZA"
         ),
-        daily_forecasts=[
+        daily_forecasts=(
             DailyForecast(
                 date=date(2026, 12, 6),
                 min_temperature=12.1,
@@ -91,7 +92,7 @@ def forecast_service():
                 max_temperature=21.5,
                 avg_temperature=16.2,
             ),
-        ],
+        ),
     )
     return service
 
@@ -132,8 +133,11 @@ class TestWeatherForecastCommand:
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, forecast_service
     ):
-        forecast_service.execute.return_value.resolved_location = ResolvedLocation(
-            name="Atlantis", region=None, country_code=None
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value,
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region=None, country_code=None
+            ),
         )
 
         result = run_cli(["forecast", "Atlantis"])

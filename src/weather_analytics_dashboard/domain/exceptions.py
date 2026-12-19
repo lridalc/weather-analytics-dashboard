@@ -7,16 +7,13 @@ class DomainError(Exception):
     This allows catching any domain-specific error with a single except clause.
     """
 
-    pass
-
 
 class WeatherProviderError(DomainError):
     """Base class for weather provider related errors.
 
     Infrastructure adapters should raise specific subclasses for this exception when
-    internal API calls fail."""
-
-    pass
+    internal API calls fail.
+    """
 
 
 class WeatherProviderUnavailableError(WeatherProviderError):
@@ -40,7 +37,7 @@ class WeatherProviderRateLimitError(WeatherProviderError):
 class WeatherProviderInvalidRequestError(WeatherProviderError):
     """Raised when the request to the weather provider is malformed.
 
-    This includes 4xx errors other than location not found (e.g., invalid API key,
+    This includes 4xx errors other than location not found (e.g., unsupported or
     missing parameters). Unlike provider unavailable, retrying will not help.
     """
 
@@ -63,7 +60,8 @@ class LocationNotFoundError(WeatherProviderError):
     """Raised when a location was not found.
 
     This is a domain exception. Infrastructure adapters should catch provider-specific
-    errors and convert them to this domain exception."""
+    errors and convert them to this domain exception.
+    """
 
     def __init__(self, location: str) -> None:
         self.location = location

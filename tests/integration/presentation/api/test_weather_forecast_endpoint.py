@@ -68,7 +68,7 @@ def forecast_service():
         resolved_location=ResolvedLocation(
             name="Atlantis", region="Western Cape", country_code="ZA"
         ),
-        daily_forecasts=[
+        daily_forecasts=(
             DailyForecast(
                 date=date(2026, 12, 6),
                 min_temperature=12.1,
@@ -81,7 +81,7 @@ def forecast_service():
                 max_temperature=21.5,
                 avg_temperature=16.2,
             ),
-        ],
+        ),
     )
     return service
 

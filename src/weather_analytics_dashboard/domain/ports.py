@@ -4,10 +4,9 @@ This module defines abstract interfaces that the domain layer requires.
 Infrastructure layer must provide concrete implementations of these ports.
 """
 
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
-if TYPE_CHECKING:
-    from weather_analytics_dashboard.domain.models import ForecastData, WeatherData
+from .models import ForecastData, WeatherData
 
 
 class WeatherProviderPort(Protocol):
@@ -15,11 +14,12 @@ class WeatherProviderPort(Protocol):
 
     This interface defines what the domain layer needs from a weather provider.
     Infrastructure adapters (e.g. Open-Meteo, OpenWeatherMap) must implement this
-    protocol."""
+    protocol.
+    """
 
     async def get_current_weather(
         self, location: str, country_code: str | None = None
-    ) -> "WeatherData":
+    ) -> WeatherData:
         """Get current weather for a location.
 
         Args:
@@ -41,7 +41,7 @@ class WeatherProviderPort(Protocol):
 
     async def get_forecast_weather(
         self, location: str, days: int, country_code: str | None = None
-    ) -> "ForecastData":
+    ) -> ForecastData:
         """Get the daily forecast for a location.
 
         Args:

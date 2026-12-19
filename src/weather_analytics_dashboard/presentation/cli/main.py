@@ -20,11 +20,11 @@ from weather_analytics_dashboard.config.constants import (
 )
 from weather_analytics_dashboard.domain import (
     DailyForecast,
+    DomainError,
     ForecastData,
     ResolvedLocation,
     WeatherData,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
@@ -116,7 +116,7 @@ def _format_place(place: ResolvedLocation) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _format_forecast_table(daily_forecasts: list[DailyForecast]) -> list[str]:
+def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[str]:
     width = _TEMPERATURE_COLUMN_WIDTH
     header = (
         f"{'Date':<{_DATE_COLUMN_WIDTH}}  "

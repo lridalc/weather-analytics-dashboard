@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ResolvedLocation:
     """The place a provider actually found for a requested location.
 
@@ -22,7 +22,7 @@ class ResolvedLocation:
     country_code: str | None
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class WeatherData:
     """Current weather data for a specific location.
 
@@ -42,7 +42,7 @@ class WeatherData:
     timestamp: datetime
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DailyForecast:
     """Forecast temperatures for one day at the forecast's location.
 
@@ -59,7 +59,7 @@ class DailyForecast:
     avg_temperature: float
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class ForecastData:
     """Daily weather forecast for a specific location.
 
@@ -75,4 +75,4 @@ class ForecastData:
 
     location: str
     resolved_location: ResolvedLocation
-    daily_forecasts: list[DailyForecast]
+    daily_forecasts: tuple[DailyForecast, ...]

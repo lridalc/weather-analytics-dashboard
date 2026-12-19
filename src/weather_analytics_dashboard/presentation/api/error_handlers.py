@@ -7,13 +7,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from weather_analytics_dashboard.domain import (
+    DomainError,
     LocationNotFoundError,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,

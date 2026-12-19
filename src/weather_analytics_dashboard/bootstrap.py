@@ -19,7 +19,7 @@ from weather_analytics_dashboard.infrastructure.weather_providers import (
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Container:
     """Container holding all application dependencies.
 
