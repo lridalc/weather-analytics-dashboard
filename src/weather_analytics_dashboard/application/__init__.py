@@ -3,6 +3,14 @@
 This layer orchestrates use cases and coordinates between presentation and domain.
 """
 
-from .services import GetCurrentWeatherService, GetForecastWeatherService
+from .services import (
+    GetCurrentWeatherService,
+    GetForecastWeatherService,
+    GetQueryHistoryService,
+)
 
-__all__ = ["GetCurrentWeatherService", "GetForecastWeatherService"]
+__all__ = [
+    "GetCurrentWeatherService",
+    "GetForecastWeatherService",
+    "GetQueryHistoryService",
+]
