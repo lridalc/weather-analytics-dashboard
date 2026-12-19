@@ -2,6 +2,7 @@
 
 from .exceptions import (
     DomainError,
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderError,
     WeatherProviderInvalidRequestError,
@@ -27,6 +28,7 @@ __all__ = [
     "HistoryRepositoryPort",
     "WeatherProviderPort",
     "DomainError",
+    "HistoryStorageError",
     "WeatherProviderError",
     "WeatherProviderUnavailableError",
     "WeatherProviderRateLimitError",

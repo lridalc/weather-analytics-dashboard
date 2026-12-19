@@ -91,3 +91,20 @@ class LocationNotFoundError(WeatherProviderError):
         """
         self.location = location
         super().__init__(f"Location not found: {location}")
+
+
+class HistoryStorageError(DomainError):
+    """Raised when the history cannot be saved or read.
+
+    Infrastructure adapters should wrap the errors of their storage in this one.
+    It is not a provider error: no weather provider is involved, and retrying the
+    provider would not help.
+    """
+
+    def __init__(self, details: str = "History storage failed") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
+        super().__init__(details)

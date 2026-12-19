@@ -84,6 +84,9 @@ class HistoryRepositoryPort(Protocol):
 
         Args:
             entry: The query to keep.
+
+        Raises:
+            HistoryStorageError: If the history cannot be written.
         """
         ...
 
@@ -110,5 +113,8 @@ class HistoryRepositoryPort(Protocol):
             The entries, most recent first by queried_at; of two with the same
             queried_at, the one saved last comes first. Empty if the text leads to
             no place.
+
+        Raises:
+            HistoryStorageError: If the history cannot be read.
         """
         ...
