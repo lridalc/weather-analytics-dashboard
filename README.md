@@ -127,8 +127,8 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 #### History System (Vertical Slice #3)
 
 - [x] History domain contracts (port + models)
-- [ ] SQLite repository with aiosqlite
-- [ ] FIFO eviction (max 10 entries per place found)
+- [x] SQLite repository with aiosqlite
+- [x] FIFO eviction (max 10 entries per place found)
 - [ ] History retrieval service
 - [ ] Automatic query persistence on current
 - [ ] `/weather/history` endpoint with error mapping
@@ -531,17 +531,18 @@ make test
 
 ## ⚙️ Configuration
 
-| Variable                      | Required | Default |
-| ----------------------------- | :------: | ------- |
-| `RATE_LIMIT_RPM`              | ❌       | 250     |
-| `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300     |
-| `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800  |
-| `CACHE_MAX_SIZE`              | ❌       | 100     |
-| `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10      |
-| `RETRY_MAX_ATTEMPTS`          | ❌       | 3       |
-| `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1       |
-| `ENVIRONMENT`                 | ❌       | dev     |
-| `LOG_LEVEL`                   | ❌       | INFO    |
+| Variable                      | Required | Default         |
+| ----------------------------- | :------: | --------------- |
+| `RATE_LIMIT_RPM`              | ❌       | 250             |
+| `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300             |
+| `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
+| `CACHE_MAX_SIZE`              | ❌       | 100             |
+| `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10              |
+| `RETRY_MAX_ATTEMPTS`          | ❌       | 3               |
+| `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1               |
+| `HISTORY_DATABASE_PATH`       | ❌       | data/history.db |
+| `ENVIRONMENT`                 | ❌       | dev             |
+| `LOG_LEVEL`                   | ❌       | INFO            |
 
 ---
 

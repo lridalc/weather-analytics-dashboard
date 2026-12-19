@@ -106,7 +106,7 @@ The infrastructure layer provides concrete implementations for external dependen
 **Responsibilities:**
 
 - Implement weather providers (external APIs)
-- Handle data persistence for query history
+- Handle data persistence for query history (SQLite, through SQLAlchemy async and aiosqlite)
 - Implement caching mechanisms
 - Perform HTTP communication with retry logic
 - Provide the shared geocoding service used by providers that require coordinate resolution
@@ -301,7 +301,11 @@ class HistoryRepositoryPort:
 
 The history of a place is everything asked about it, however it was typed: "lond" and "London" that both found London share one history. `get_last` compares the text, ignoring case as Python's `str.casefold()` does ("ß" equals "ss"), with the location as requested and with the name of the place found, and returns every entry of the places that matched, most recent first. A text that never led to a place finds nothing, and a place with the same name but another region or country is a different place, so a text that leads to two places returns both. A country code keeps only the places of that country. Nothing is looked up in the geocoding service: places are compared by the names the entries already hold. When nothing matches, the result is empty and it is up to each interface to say there is no history.
 
-A repository keeps at most 10 entries per place found (name, region and country code) and drops the oldest when it saves one more. Both repositories, the in-memory one used by the tests and the SQLite one, must pass the same contract tests.
+A repository keeps at most 10 entries per place found (name, region and country code) and drops the oldest when it saves one more. Both repositories, the in-memory one used by the tests and the SQLite one, must pass the same contract tests: the contract is a set of base test classes that pytest does not collect, and the tests of each repository inherit them in the folder of its layer, with a fresh repository for each test.
+
+The SQLite repository keeps the history in one table. Only what a query searches, groups or sorts by has a column of its own: when the query was made, the texts it is searched by, folded in Python, and the exact name, region and country of the place found. The result is kept whole as JSON, with its type to read it back as. These records are a storage detail: the repository turns them into history entries and never hands them out. Places are compared with SQL's `IS`, not `=`, because a place may lack its region or its country, and the entries beyond the limit are dropped in the same transaction as the save, so a reader never sees more than 10.
+
+The file is set with `HISTORY_DATABASE_PATH` (`data/history.db` by default, relative to the working directory, like the `.env` file). The engine is built at start up without opening a connection and is closed with the container. The repository creates the folder, the file and the table the first time it is used, and logs it when it creates the file, so a path that cannot be written only breaks the history, never the start up. A stored entry that cannot be read back is a storage failure like any other.
 
 ---
 
