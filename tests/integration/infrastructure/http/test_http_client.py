@@ -113,13 +113,19 @@ TRANSIENT_FAILURES = [
 ]
 
 PERMANENT_FAILURES = [
-    pytest.param({"status_code": 400}, id="http_400"),
-    pytest.param({"status_code": 404}, id="http_404"),
-    pytest.param({"status_code": 429}, id="http_429"),
-    pytest.param({"status_code": 302}, id="http_302"),
-    pytest.param({"content": b"<html>not json</html>"}, id="non_json"),
+    pytest.param({"status_code": 400}, ProviderInvalidRequestError, id="http_400"),
+    pytest.param({"status_code": 404}, ProviderInvalidRequestError, id="http_404"),
+    pytest.param({"status_code": 429}, ProviderRateLimitError, id="http_429"),
+    pytest.param({"status_code": 302}, ProviderInvalidResponseError, id="http_302"),
     pytest.param(
-        {"headers": {"Content-Encoding": "gzip"}, "content": b"{}"}, id="undecodable"
+        {"content": b"<html>not json</html>"},
+        ProviderInvalidResponseError,
+        id="non_json",
+    ),
+    pytest.param(
+        {"headers": {"Content-Encoding": "gzip"}, "content": b"{}"},
+        ProviderInvalidResponseError,
+        id="undecodable",
     ),
 ]
 
@@ -232,6 +238,16 @@ class TestErrorTranslation:
 
         assert message_of(raised) == f"{API_NAME} failed: HTTP {status}"
 
+    async def test_informational_response_raises_invalid_response(
+        self, make_client, httpx_mock
+    ):
+        httpx_mock.add_response(status_code=103)
+
+        with pytest.raises(ProviderInvalidResponseError) as raised:
+            await make_client().get_json(URL, PARAMS, api_name=API_NAME)
+
+        assert message_of(raised) == f"{API_NAME} returned an unexpected HTTP 103"
+
     @pytest.mark.parametrize("status", [301, 302, 304, 307])
     async def test_redirect_raises_invalid_response(
         self, make_client, httpx_mock, status
@@ -297,19 +313,13 @@ class TestRetries:
         assert result == BODY
         assert len(httpx_mock.get_requests()) == 3
 
-    @pytest.mark.parametrize("failure", PERMANENT_FAILURES)
+    @pytest.mark.parametrize(("failure", "expected"), PERMANENT_FAILURES)
     async def test_permanent_failure_is_not_retried(
-        self, make_client, httpx_mock, failure, waits
+        self, make_client, httpx_mock, failure, expected, waits
     ):
         register(httpx_mock, failure)
 
-        with pytest.raises(
-            (
-                ProviderInvalidRequestError,
-                ProviderRateLimitError,
-                ProviderInvalidResponseError,
-            )
-        ):
+        with pytest.raises(expected):
             await make_client(max_retries=3).get_json(URL, PARAMS, api_name=API_NAME)
 
         assert len(httpx_mock.get_requests()) == 1
