@@ -211,7 +211,7 @@ weather history Tokyo
 
 Same business logic as API → different interface: the same input rules, the same error codes and the same messages.
 
-`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default):
+`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default). If the provider has no data yet for the last days, the table shows fewer days and a note on stderr says so. For example:
 
 ```text
 $ weather forecast Pamplona --country-code ES --days 2

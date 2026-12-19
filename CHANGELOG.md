@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `weather forecast` notes on stderr when it shows fewer days than requested, and the logs say how many days the provider had no data for (ADR-030).
+
 ## [v0.3.0] - 2026-12-06
 
 ### Added

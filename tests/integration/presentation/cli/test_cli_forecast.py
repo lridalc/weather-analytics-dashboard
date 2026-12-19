@@ -9,6 +9,9 @@
 # - uses 5 days and no country code when both are omitted
 # - passes the country code in upper case and the location without spaces
 #
+# --- Fewer days than requested ---
+# - prints the days found, notes the shortfall on stderr and exits with 0
+#
 # --- Invalid location and country code (shared validators) ---
 # Every rejection also checks that the service is never awaited.
 # - rejects a missing location and exits with 2
@@ -115,7 +118,7 @@ class TestWeatherForecastCommand:
     """Successful forecast request."""
 
     def test_prints_the_place_and_one_table_row_per_day_and_exits_with_0(self, run_cli):
-        result = run_cli(["forecast", "Atlantis"])
+        result = run_cli(["forecast", "Atlantis", "--days=2"])
 
         assert result.exit_code == 0
         assert result.stdout == (
@@ -164,6 +167,20 @@ class TestWeatherForecastCommand:
 
         forecast_service.execute.assert_awaited_once_with(
             "Pamplona", 5, country_code="ES"
+        )
+
+
+class TestFewerDaysThanRequested:
+    """The provider may have no data yet for the last days (ADR-030)."""
+
+    def test_prints_the_days_found_and_notes_the_shortfall_on_stderr(self, run_cli):
+        result = run_cli(["forecast", "Atlantis", "--days=3"])
+
+        assert result.exit_code == 0
+        assert len(result.stdout.splitlines()) == 4  # place, header and two days
+        assert result.stderr == (
+            "Note: 2 of the 3 days requested are shown; "
+            "the provider has no data for the rest yet.\n"
         )
 
 

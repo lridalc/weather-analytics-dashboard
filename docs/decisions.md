@@ -1548,7 +1548,7 @@ If a second provider with a different day range is added, or if users need hourl
 
 ### Status
 
-Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range).
+Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range). Since 2026-12-06 the cut is no longer silent in the CLI, which notes it on stderr, nor in the logs; the API response still does not say it.
 
 ### Context
 

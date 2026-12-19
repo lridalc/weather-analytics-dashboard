@@ -37,7 +37,8 @@ class GetForecastWeatherService:
                 country (e.g., "ES"), or None to search everywhere.
 
         Returns:
-            ForecastData: One daily forecast per day for the location.
+            ForecastData: One daily forecast per day for the location; the last
+                days are missing if the provider has no data for them yet.
 
         Raises:
             WeatherProviderUnavailableError: If the provider is temporarily unavailable.
@@ -69,5 +70,14 @@ class GetForecastWeatherService:
                 if part
             ),
         )
+        # The provider leaves out days it has no data for yet (ADR-030).
+        missing_days = days - len(forecast.daily_forecasts)
+        if missing_days > 0:
+            logger.info(
+                "Provider had no data for %d of the %d days requested for %s",
+                missing_days,
+                days,
+                location,
+            )
 
         return forecast

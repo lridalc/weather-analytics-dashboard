@@ -113,12 +113,29 @@ class TestGetForecastWeatherService:
         service = GetForecastWeatherService(mock_weather_provider)
         caplog.set_level(logging.INFO)
 
-        await service.execute("Atlantis", days=3, country_code="US")
+        await service.execute("Atlantis", days=1, country_code="US")
 
         request_log, result_log = caplog.messages
-        assert "days=3" in request_log
+        assert "days=1" in request_log
         assert "country_code=US" in request_log
         assert "Atlantis, Florida, US" in result_log
+
+    async def test_execute_logs_days_the_provider_had_no_data_for(
+        self, mock_weather_provider, caplog
+    ):
+        """A shorter forecast is not an error, but the logs must explain it."""
+        mock_weather_provider.get_forecast_weather.return_value = _forecast_for(
+            "Honolulu",
+            ResolvedLocation(name="Honolulu", region="Hawaii", country_code="US"),
+        )
+        service = GetForecastWeatherService(mock_weather_provider)
+        caplog.set_level(logging.INFO)
+
+        await service.execute("Honolulu", days=3)
+
+        assert caplog.messages[-1] == (
+            "Provider had no data for 2 of the 3 days requested for Honolulu"
+        )
 
 
 def _forecast_for(location: str, resolved_location: ResolvedLocation) -> ForecastData:
