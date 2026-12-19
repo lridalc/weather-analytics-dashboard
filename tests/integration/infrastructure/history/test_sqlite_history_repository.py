@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.contracts.history_repository import (
     LONDON,
+    RetentionContract,
     SaveAndReadContract,
     SearchContract,
     make_entry,
@@ -47,12 +48,15 @@ def repository(engine):
     return SqliteHistoryRepository(engine, MAX_HISTORY_ENTRIES_PER_PLACE)
 
 
-# RetentionContract comes with the eviction.
 class TestSaveAndRead(SaveAndReadContract):
     pass
 
 
 class TestSearch(SearchContract):
+    pass
+
+
+class TestRetention(RetentionContract):
     pass
 
 

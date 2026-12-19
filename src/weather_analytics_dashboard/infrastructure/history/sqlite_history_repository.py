@@ -4,11 +4,15 @@ import asyncio
 import logging
 from pathlib import Path
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Delete, and_, delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from weather_analytics_dashboard.domain import HistoryEntry, HistoryStorageError
+from weather_analytics_dashboard.domain import (
+    HistoryEntry,
+    HistoryStorageError,
+    ResolvedLocation,
+)
 
 from .records import Base, HistoryRecord
 from .serialization import result_from_json, result_to_json
@@ -39,7 +43,7 @@ class SqliteHistoryRepository:
         self._schema_lock = asyncio.Lock()
 
     async def save(self, entry: HistoryEntry) -> None:
-        """Save one query.
+        """Save one query and drop the oldest of its place beyond the limit.
 
         Args:
             entry: The query to keep.
@@ -63,6 +67,8 @@ class SqliteHistoryRepository:
             await self._ensure_schema()
             async with self._sessions() as session, session.begin():
                 session.add(record)
+                await session.flush()
+                await session.execute(self._drop_beyond_limit(place))
         except (SQLAlchemyError, OSError) as err:
             raise HistoryStorageError("Could not save the history entry") from err
 
@@ -131,6 +137,24 @@ class SqliteHistoryRepository:
         # read back, written by another version or by hand.
         except (SQLAlchemyError, OSError, ValueError, KeyError, TypeError) as err:
             raise HistoryStorageError("Could not read the history") from err
+
+    def _drop_beyond_limit(self, place: ResolvedLocation) -> Delete:
+        """Build the deletion of the entries of a place beyond the limit."""
+        # Sorted as get_last returns them, so what is dropped is what it would
+        # list last: the oldest by queried_at and, on a tie, the one saved first.
+        beyond_limit = (
+            select(HistoryRecord.id)
+            .where(
+                HistoryRecord.resolved_name == place.name,
+                HistoryRecord.resolved_region.is_not_distinct_from(place.region),
+                HistoryRecord.resolved_country_code.is_not_distinct_from(
+                    place.country_code
+                ),
+            )
+            .order_by(HistoryRecord.queried_at.desc(), HistoryRecord.id.desc())
+            .offset(self._max_entries_per_place)
+        )
+        return delete(HistoryRecord).where(HistoryRecord.id.in_(beyond_limit))
 
     async def _ensure_schema(self) -> None:
         """Create the folder, the file and the table, once per repository."""
