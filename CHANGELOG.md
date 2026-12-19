@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `/docs` shows each error status with its own example code and message; before, every status showed `INVALID_INPUT` with the location-not-found message.
-- A domain error that ends in `INTERNAL_ERROR` (HTTP 500, exit code 1) is logged as an error with its traceback and chained cause; before, it was a warning with only its message. The user still gets the generic message.
+- A domain error that ends in `INTERNAL_ERROR` (HTTP 500, exit code 1) is logged as an error with its traceback and chained cause; before, it was a warning with only its message. A history storage error is logged instead as one error line with its root cause, and its traceback only at DEBUG. The user still gets the generic message.
 
 ## [v0.3.0] - 2026-12-06
 
