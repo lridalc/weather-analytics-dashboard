@@ -518,13 +518,14 @@ git tag -a "v0.4.0" -m "feat: release v0.4.0 - history endpoint working (all end
 
 **Branch:** `feat/5-retry-http`
 
-| Commit | Message                                                                     |
-| :----: | --------------------------------------------------------------------------- |
-| 1      | `test(infra): add retry behavior tests with tenacity`                       |
-| 2      | `feat(infra): implement HttpClient with exponential backoff retry`          |
-| 3      | `feat(infra): add rate limiting to HttpClient (global quota protection)`    |
-| 4      | `refactor(infra): migrate OpenMeteoAdapter to use retry-enabled HttpClient` |
-| 5      | `chore(infra): wire retry http client into provider`                        |
+| Commit | Message                                                                                          |
+| :----: | ------------------------------------------------------------------------------------------------ |
+| 1      | `refactor(domain): rename the weather provider errors to Provider*`                              |
+| 2      | `test(infra): add retry behavior tests with tenacity`                                            |
+| 3      | `feat(infra): implement HttpClient with exponential backoff retry`                               |
+| 4      | `feat(infra): add rate limiting to HttpClient (global quota protection)`                         |
+| 5      | `refactor(infra): migrate OpenMeteoAdapter and GeocodingService to use retry-enabled HttpClient` |
+| 6      | `chore(infra): wire retry http client into provider`                                             |
 
 **Merge to develop:**
 ```bash
