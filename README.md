@@ -132,7 +132,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] History retrieval service
 - [x] Automatic query persistence (current weather and forecast)
 - [x] `/weather/history` endpoint with error mapping
-- [ ] CLI: `weather history <location>`
+- [x] CLI: `weather history <location>`
 
 ---
 
@@ -222,6 +222,16 @@ Date           Min    Max    Avg (°C)
 ```
 
 Every query that succeeds is saved to the history. If it cannot be saved, the command still prints the weather and exits with 0, and a note on stderr says so (`Note: this query could not be saved to the history.`).
+
+`weather history` prints the saved queries of the places the text leads to, grouped by place found, as the API does: the place asked about most recently first, and its queries most recent first, one line each with when it was made (UTC), its type and a summary of its result. With no saved queries it says so and exits with 0. For example:
+
+```text
+$ weather history pamplona
+Pamplona, Navarre, ES
+Queried at (UTC)  Type      Result
+2026-12-19 18:02  current   7.4 °C at 2026-12-19 18:00 UTC
+2026-12-19 17:55  forecast  5 days, 2026-12-19 to 2026-12-23
+```
 
 Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by each command's `--help`):
 
