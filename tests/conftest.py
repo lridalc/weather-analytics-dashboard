@@ -22,7 +22,13 @@ class FakeHistoryRepository:
     not a mock. The contract tests check that it behaves like the real ones.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_entries_per_place: int) -> None:
+        """Initialize an empty history.
+
+        Args:
+            max_entries_per_place: Entries kept per place found.
+        """
+        self._max_entries_per_place = max_entries_per_place
         self._entries: list[HistoryEntry] = []
 
     async def save(self, entry: HistoryEntry) -> None:
@@ -37,7 +43,7 @@ class FakeHistoryRepository:
             key=lambda e: e.queried_at,
             reverse=True,
         )
-        for dropped in same_place[MAX_HISTORY_ENTRIES_PER_PLACE:]:
+        for dropped in same_place[self._max_entries_per_place :]:
             self._entries.remove(dropped)
 
     async def get_last(
@@ -218,4 +224,4 @@ def in_memory_history_repository() -> HistoryRepositoryPort:
 
     Typed as the port so mypy checks that the fake still fits it.
     """
-    return FakeHistoryRepository()
+    return FakeHistoryRepository(MAX_HISTORY_ENTRIES_PER_PLACE)

@@ -1,7 +1,8 @@
 """Contract tests for HistoryRepositoryPort.
 
-They describe how any history repository must behave and run against every
-implementation: the in-memory fake today, SQLite once it exists.
+They describe how any history repository must behave. Pytest does not collect
+these classes: each implementation inherits them in the test folder of its
+layer and provides a `repository` fixture with a fresh, empty repository.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -40,13 +41,7 @@ def make_entry(location: str, place: ResolvedLocation, minute: int) -> HistoryEn
     )
 
 
-@pytest.fixture(params=["in_memory"])
-def repository(request):
-    """The repository under test, once per implementation."""
-    return request.getfixturevalue(f"{request.param}_history_repository")
-
-
-class TestSaveAndRead:
+class SaveAndReadContract:
     """What is saved comes back, most recent first."""
 
     async def test_returns_the_saved_entries_most_recent_first(self, repository):
@@ -92,7 +87,7 @@ class TestSaveAndRead:
         assert await repository.get_last("London") == (forecast,)
 
 
-class TestSearch:
+class SearchContract:
     """The text is matched with what was requested and with the place found."""
 
     async def test_finds_a_place_by_its_resolved_name_ignoring_case(self, repository):
@@ -162,7 +157,7 @@ class TestSearch:
         assert await repository.get_last("london", country_code="CA") == (in_ontario,)
 
 
-class TestRetention:
+class RetentionContract:
     """Each place keeps its most recent entries and nothing more."""
 
     async def test_keeps_the_limit_per_place_and_drops_the_oldest(self, repository):

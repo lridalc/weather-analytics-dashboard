@@ -55,6 +55,8 @@ repos:
       # Verify test files are named correctly (pytest pattern: test_*.py)
       - id: name-tests-test
         args: ["--pytest-test-first"]
+        # Contract classes are inherited by test files, not collected on their own
+        exclude: ^tests/contracts/
       # Prevent direct commits to the long-lived branches
       - id: no-commit-to-branch
         args: [--branch, main, --branch, develop]
