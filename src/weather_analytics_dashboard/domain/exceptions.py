@@ -108,3 +108,15 @@ class HistoryStorageError(DomainError):
             details: What failed, for the logs; never shown to the user.
         """
         super().__init__(details)
+
+    @property
+    def root_cause(self) -> BaseException:
+        """The error at the bottom of the chain, or this one if nothing caused it.
+
+        It is the storage's own error (for example, a file that cannot be opened),
+        which says what to fix in one line.
+        """
+        cause: BaseException = self
+        while cause.__cause__ is not None:
+            cause = cause.__cause__
+        return cause

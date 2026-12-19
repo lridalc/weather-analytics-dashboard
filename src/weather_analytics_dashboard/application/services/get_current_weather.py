@@ -93,11 +93,9 @@ class GetCurrentWeatherService:
             )
         except HistoryStorageError as exc:
             # One line with the root cause, no traceback: in the CLI the logs share
-            # the terminal with a command that succeeded. The root cause is the
-            # driver's own error; the wrappers above it add the SQL and its values.
-            cause: BaseException = exc
-            while cause.__cause__ is not None:
-                cause = cause.__cause__
+            # the terminal with a command that succeeded, and the root cause
+            # already says what to fix.
+            cause = exc.root_cause
             logger.warning(
                 "Could not save the query for %s to the history: %s: %s",
                 location,
