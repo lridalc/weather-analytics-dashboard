@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from pydantic import AfterValidator, BeforeValidator, Field
 from pydantic_core import PydanticCustomError
 
@@ -38,19 +38,24 @@ router = APIRouter(prefix="/weather", tags=["weather"])
 
 
 # A PydanticCustomError keeps the shared message as it is; a plain ValueError would
-# get Pydantic's "Value error, " prefix.
+# get Pydantic's "Value error, " prefix. The message goes in the context because the
+# template must be a literal string.
 def _validate_location(location: str) -> str:
     try:
         return normalize_location(location)
     except InvalidInputError as exc:
-        raise PydanticCustomError("location", str(exc)) from exc
+        raise PydanticCustomError(
+            "location", "{message}", {"message": str(exc)}
+        ) from exc
 
 
 def _validate_country_code(country_code: str) -> str:
     try:
         return normalize_country_code(country_code)
     except InvalidInputError as exc:
-        raise PydanticCustomError("country_code", str(exc)) from exc
+        raise PydanticCustomError(
+            "country_code", "{message}", {"message": str(exc)}
+        ) from exc
 
 
 # FastAPI also runs the validator on the default, which is an int, not query text.
@@ -58,7 +63,7 @@ def _validate_days(days: str | int) -> int:
     try:
         return normalize_days(str(days))
     except InvalidInputError as exc:
-        raise PydanticCustomError("days", str(exc)) from exc
+        raise PydanticCustomError("days", "{message}", {"message": str(exc)}) from exc
 
 
 # Pydantic cannot see inside the validators, so the limits are stated for /docs only.
@@ -68,7 +73,17 @@ LocationQuery = Annotated[
     Field(json_schema_extra={"minLength": 1, "maxLength": MAX_LOCATION_LENGTH}),
 ]
 
-CountryCodeQuery = Annotated[str, AfterValidator(_validate_country_code)]
+# Optional inside the alias so the description sits on the parameter itself, where
+# /docs shows it; on the str alone it would end up inside the "anyOf". No limits:
+# the validator takes surrounding spaces and any case, so a pattern or a length would
+# make /docs reject values the API accepts.
+CountryCodeQuery = Annotated[
+    Annotated[str, AfterValidator(_validate_country_code)] | None,
+    Query(
+        description="Two-letter ISO-3166-1 code (e.g., ES), in any case, to search "
+        "only in that country."
+    ),
+]
 
 # Before, not after: the validator must see the raw text, or Pydantic's own int
 # parsing would reject "abc" with a different message.
@@ -167,7 +182,7 @@ _FORECAST_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 async def get_current_weather(
     location: LocationQuery,
     service: CurrentWeatherServiceDep,
-    country_code: CountryCodeQuery | None = None,
+    country_code: CountryCodeQuery = None,
 ) -> CurrentWeatherResponse:
     """Current weather endpoint.
 
@@ -191,7 +206,7 @@ async def get_forecast_weather(
     location: LocationQuery,
     service: ForecastWeatherServiceDep,
     days: DaysQuery = DEFAULT_FORECAST_DAYS,
-    country_code: CountryCodeQuery | None = None,
+    country_code: CountryCodeQuery = None,
 ) -> ForecastWeatherResponse:
     """Daily forecast endpoint.
 

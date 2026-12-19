@@ -23,12 +23,11 @@ async def health_check() -> HealthResponse:
     Returns:
         HealthResponse: Service health status.
     """
-    # Observability log (DEBUG level because it is a very frequent endpoint)
+    # DEBUG: this endpoint is polled very often.
     logger.debug("Health check requested")
 
-    response: HealthResponse = HealthResponse(status="healthy")
+    response = HealthResponse(status="healthy")
 
-    # Response log
     logger.debug("Health check completed with status: %s", response.status)
 
     return response
