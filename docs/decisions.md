@@ -1751,15 +1751,16 @@ ADR-009 puts the retries in the HTTP client and ADR-021 puts the rate limiter th
 ### Decision
 
 - **One client:** `HttpClient`, in `infrastructure/http/`, sends every outbound GET and returns the decoded JSON body. `bootstrap()` builds one instance over the shared `httpx` client and gives it to both services, which keep only their URL, parameters and parsing. The error translation moves there from the services, with the same messages, each starting with the API name ("Weather API", "Geocoding API")
-- **Retries:** with tenacity, only for transient failures, the ones that become `ProviderUnavailableError`: transport errors (including timeouts) and 5xx. Not for any other 4xx, HTTP 429, a redirect or a body that is not JSON. `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (0 disables them) and defaults to 2; the wait starts at `RETRY_INITIAL_WAIT_SECONDS` and doubles. When they run out, the last domain error is raised. Each retry logs one warning line with the wait, the attempt and the reason
+- **Retries:** with tenacity, only for transient failures, the ones that become `ProviderUnavailableError`: transport errors (including timeouts) and 5xx. Not for any other 4xx, HTTP 429, a redirect or a body that is not JSON. `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (0 disables them), defaults to 2 and allows at most 5; the wait starts at `RETRY_INITIAL_WAIT_SECONDS` (at most 10 s) and doubles, never above 10 s. Values above either maximum fail at startup. When they run out, the last domain error is raised. Each retry logs one warning line with the wait, the attempt and the reason
 - **Rate limit:** a fixed one-minute window counting `RATE_LIMIT_RPM` requests, shared by both APIs. Every attempt asks it first, retries included. A full window raises `ProviderRateLimitError` with no request ("… not called: local rate limit of N requests per minute reached"), which is not retried. It counts only the minute
 - **Names:** the provider errors are renamed from `WeatherProvider*` to `Provider*` (`ProviderError`, `ProviderUnavailableError`, `ProviderRateLimitError`, `ProviderInvalidRequestError`, `ProviderInvalidResponseError`); `WeatherProviderPort` keeps its name
 
 ### Rationale
 
 - One client writes the translation, the retries and the limit once, and makes every call through it, the geocoding included, which ADR-009 already asked for ("all outbound calls"). It also leaves `httpx` out of the services, which makes a later move to another HTTP library smaller
-- A 4xx or an invalid response would fail the same way again. A 429 from Open-Meteo carries no `Retry-After` and does not say which limit was hit: retrying after one to four seconds would fail again if it is the hourly or daily one, and spend more quota
-- Two retries, three attempts in all: a provider that answers fast with an error costs about 3 s, one that hangs (10 s timeout per attempt) about 33 s, against 7 s and 47 s with three. Most transient failures clear on the first retry, and a user at the terminal or behind the API gives up long before 47 s
+- A 4xx or an invalid response would fail the same way again. A 429 from Open-Meteo carries no `Retry-After` and does not say which limit was hit: retrying after a second or two would fail again if it is the hourly or daily one, and spend more quota
+- Two retries, three attempts in all: a provider that answers fast with an error costs about 3 s, one that hangs at least 33 s (the 10 s timeout applies to each phase of an attempt, connecting and reading among them, so one attempt can take longer), against 7 s and 47 s with three. Most transient failures clear on the first retry, and a user at the terminal or behind the API gives up long before 47 s
+- The maxima stop a setting from making the user wait without end: past 5 retries a user only waits longer, and a doubling wait with no cap grows past an hour by the twelfth retry. An initial wait above the cap would be cut down without notice, so it fails at startup instead
 - Each attempt is a real call, so it counts against the limit; a limit hit in the middle of the retries ends the call there instead of waiting
 - For the user, our limit and the provider's 429 mean the same thing, "too many requests, wait": one error and one code (`RATE_LIMITED`) serve both, and the message tells the logs which one it was. No new exception means no new row in the error tables of the API and the CLI
 - Not every provider limits per hour, day or month, while a limit per minute fits almost all of them. With fewer than 100 queries a day expected, only a bug could reach the hourly or daily limit, and then Open-Meteo's 429 gives the user the same answer our limiter would
@@ -1775,10 +1776,10 @@ ADR-009 puts the retries in the HTTP client and ADR-021 puts the rate limiter th
 
 **Negative:**
 
-- A query against a provider that hangs can take about half a minute before it fails
+- A query against a provider that hangs can take half a minute or more before it fails
 - The limiter is per process: several workers would each have their own (ADR-021 already says so)
 - Reaching Open-Meteo's hourly or daily limit is only seen through its 429, after the call
-- tenacity waits before each retry and the limiter is asked inside the attempt, so a retry the limit stops still waits first (1 to 4 s); at 250 requests per minute this is rare enough to leave
+- tenacity waits before each retry and the limiter is asked inside the attempt, so a retry the limit stops still waits first (1 or 2 s with the defaults); at 250 requests per minute this is rare enough to leave
 
 ### When to Revisit
 

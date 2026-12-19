@@ -19,6 +19,7 @@ from weather_analytics_dashboard.application import (
 )
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.config.constants import MAX_RETRY_WAIT_SECONDS
 from weather_analytics_dashboard.domain import (
     HistoryEntry,
     ProviderRateLimitError,
@@ -217,7 +218,7 @@ class TestWiring:
     async def test_http_client_gets_its_retry_settings(
         self, isolated_settings, monkeypatch
     ):
-        """The shared client should be built with both retry settings, unchanged."""
+        """The shared client should get both retry settings and the wait cap."""
         built: list[dict[str, object]] = []
 
         class RecordingHttpClient(HttpClient):
@@ -234,6 +235,7 @@ class TestWiring:
         (kwargs,) = built
         assert kwargs["max_retries"] == 4
         assert kwargs["initial_wait_seconds"] == 3
+        assert kwargs["max_wait_seconds"] == MAX_RETRY_WAIT_SECONDS
 
     async def test_rate_limit_from_settings_is_shared_by_both_services(
         self, isolated_settings, httpx_mock

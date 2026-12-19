@@ -187,7 +187,7 @@ Every call to an external API, the weather API and the geocoding API alike, goes
 
 - Only transient failures are retried: transport errors (including timeouts) and 5xx responses
 - Any other 4xx, HTTP 429, a redirect or a body that is not JSON fails at once: it would fail the same way again, and retrying a 429 would spend more of the quota
-- `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (2 by default, 0 disables them); the wait starts at `RETRY_INITIAL_WAIT_SECONDS` and doubles each time
+- `RETRY_MAX_ATTEMPTS` counts the retries after the first attempt (2 by default, at most 5, 0 disables them); the wait starts at `RETRY_INITIAL_WAIT_SECONDS` (at most 10 s) and doubles each time, never above 10 s
 - When the retries run out, the last domain exception is raised; each retry logs one warning line with the wait, the attempt and the reason
 
 **Rate limit (global quota protection):**

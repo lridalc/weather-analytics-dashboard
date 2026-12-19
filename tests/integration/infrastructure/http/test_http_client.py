@@ -19,8 +19,11 @@ PARAMS = {"name": "Madrid", "count": 1, "latitude": 40.5}
 API_NAME = "Weather API"
 BODY = {"value": 42}
 INITIAL_WAIT_SECONDS = 1
+MAX_WAIT_SECONDS = 10
 # High enough that a test which does not care about the rate limit never hits it.
 UNREACHABLE_LIMIT = 1_000_000
+# Far deeper than Python's recursion limit, so the JSON parser cannot follow it.
+TOO_DEEP_NESTING = 100_000
 # A wait that no other number in a log line can match by accident.
 DISTINCTIVE_WAIT_SECONDS = 2.5
 
@@ -38,6 +41,7 @@ DISTINCTIVE_WAIT_SECONDS = 2.5
 # - 5xx -> ProviderUnavailableError
 # - 1xx/3xx (redirects are not followed) -> ProviderInvalidResponseError
 # - body that is not JSON -> ProviderInvalidResponseError
+# - JSON nested too deep to parse -> ProviderInvalidResponseError
 # - the api_name given per call prefixes the message
 #
 # Retries
@@ -49,6 +53,7 @@ DISTINCTIVE_WAIT_SECONDS = 2.5
 # Backoff
 # - waits double from initial_wait_seconds: [1, 2]
 # - initial_wait_seconds=0 waits [0, 0]
+# - no wait is longer than max_wait_seconds, however many retries
 # - no sleep when the first attempt succeeds
 #
 # Logging
@@ -87,12 +92,14 @@ def make_client(httpx_client, waits):
     def _make(
         max_retries: int = 0,
         initial_wait_seconds: float = INITIAL_WAIT_SECONDS,
+        max_wait_seconds: float = MAX_WAIT_SECONDS,
         rate_limiter: RateLimiter | None = None,
     ) -> HttpClient:
         return HttpClient(
             httpx_client,
             max_retries=max_retries,
             initial_wait_seconds=initial_wait_seconds,
+            max_wait_seconds=max_wait_seconds,
             rate_limiter=rate_limiter or RateLimiter(UNREACHABLE_LIMIT),
             sleep=fake_sleep,
         )
@@ -270,6 +277,18 @@ class TestErrorTranslation:
             == f"{API_NAME} returned a non-JSON body: JSONDecodeError"
         )
 
+    async def test_json_nested_too_deep_raises_invalid_response(
+        self, make_client, httpx_mock
+    ):
+        httpx_mock.add_response(content=b"[" * TOO_DEEP_NESTING)
+
+        with pytest.raises(ProviderInvalidResponseError) as raised:
+            await make_client().get_json(URL, PARAMS, api_name=API_NAME)
+
+        assert (
+            message_of(raised) == f"{API_NAME} returned a non-JSON body: RecursionError"
+        )
+
     @pytest.mark.parametrize("api_name", ["Weather API", "Geocoding API"])
     async def test_message_starts_with_the_api_name_of_the_call(
         self, make_client, httpx_mock, api_name
@@ -390,6 +409,30 @@ class TestBackoff:
             )
 
         assert waits == [0, 0]
+
+    async def test_no_wait_is_longer_than_the_cap(self, make_client, httpx_mock, waits):
+        for _ in range(6):
+            httpx_mock.add_response(status_code=500)
+
+        with pytest.raises(ProviderUnavailableError):
+            await make_client(max_retries=5, initial_wait_seconds=1).get_json(
+                URL, PARAMS, api_name=API_NAME
+            )
+
+        assert waits == [1, 2, 4, 8, MAX_WAIT_SECONDS]
+
+    async def test_an_initial_wait_above_the_cap_is_capped(
+        self, make_client, httpx_mock, waits
+    ):
+        httpx_mock.add_response(status_code=500)
+        httpx_mock.add_response(status_code=500)
+
+        with pytest.raises(ProviderUnavailableError):
+            await make_client(
+                max_retries=1, initial_wait_seconds=MAX_WAIT_SECONDS * 6
+            ).get_json(URL, PARAMS, api_name=API_NAME)
+
+        assert waits == [MAX_WAIT_SECONDS]
 
     async def test_no_sleep_when_the_first_attempt_succeeds(
         self, make_client, httpx_mock, waits

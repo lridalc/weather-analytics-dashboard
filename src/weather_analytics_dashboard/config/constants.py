@@ -15,6 +15,11 @@ DEFAULT_CACHE_MAX_SIZE = 100
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 10
 DEFAULT_RETRY_MAX_ATTEMPTS = 2
 DEFAULT_RETRY_INITIAL_WAIT_SECONDS = 1
+# More retries only make a user at the terminal or behind the API wait longer.
+MAX_RETRY_ATTEMPTS = 5
+# Longest wait between attempts, and so the largest initial wait: doubling has no
+# end, and past this the user has already given up.
+MAX_RETRY_WAIT_SECONDS = 10
 
 # Input validation
 # Bounds abusive input; fits the longest real place name with a region (Bangkok's

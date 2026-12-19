@@ -14,7 +14,10 @@ from weather_analytics_dashboard.application import (
     GetQueryHistoryService,
 )
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
-from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
+from weather_analytics_dashboard.config.constants import (
+    MAX_HISTORY_ENTRIES_PER_PLACE,
+    MAX_RETRY_WAIT_SECONDS,
+)
 from weather_analytics_dashboard.domain import (
     HistoryRepositoryPort,
     WeatherProviderPort,
@@ -97,11 +100,13 @@ def bootstrap(settings: Settings | None = None) -> Container:
         follow_redirects=False,
     )
     # One instance for every outbound call, so the rate limit is global. It retries
-    # transient failures (transport errors, 5xx); 0 retries disables it.
+    # transient failures (transport errors, 5xx); RETRY_MAX_ATTEMPTS=0 disables
+    # the retries.
     api_client = HttpClient(
         http_client,
         max_retries=settings.retry_max_attempts,
         initial_wait_seconds=settings.retry_initial_wait_seconds,
+        max_wait_seconds=MAX_RETRY_WAIT_SECONDS,
         rate_limiter=RateLimiter(settings.rate_limit_rpm),
     )
     geocoding_service = GeocodingService(
