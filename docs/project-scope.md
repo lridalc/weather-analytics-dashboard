@@ -39,7 +39,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 - Current: temperature in Celsius, plus the name, region and country code of the resolved location
 - Forecast: min, max, avg per day, plus the resolved location, as in Current
 - Current and Forecast: whether the query was saved to the history
-- History: timestamps + past results
+- History: past queries grouped by place found, with when each was made and its result
 - Consistent JSON responses
 
 ### Command Line Interface
