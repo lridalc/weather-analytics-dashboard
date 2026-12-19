@@ -1,5 +1,4 @@
-"""
-Integration tests for bootstrap composition root.
+"""Integration tests for bootstrap composition root.
 
 We explicitly avoid testing:
 - Logging internals (covered elsewhere)

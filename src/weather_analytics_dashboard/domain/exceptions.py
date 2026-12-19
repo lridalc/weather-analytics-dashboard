@@ -24,6 +24,11 @@ class WeatherProviderUnavailableError(WeatherProviderError):
     """
 
     def __init__(self, details: str = "Service temporarily unavailable") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -31,6 +36,11 @@ class WeatherProviderRateLimitError(WeatherProviderError):
     """Raised when the weather provider rate limit has been exceeded."""
 
     def __init__(self, details: str = "Rate limit exceeded") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -42,6 +52,11 @@ class WeatherProviderInvalidRequestError(WeatherProviderError):
     """
 
     def __init__(self, details: str = "Invalid request") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -53,6 +68,11 @@ class WeatherProviderInvalidResponseError(WeatherProviderError):
     """
 
     def __init__(self, details: str = "Invalid provider response") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -64,5 +84,10 @@ class LocationNotFoundError(WeatherProviderError):
     """
 
     def __init__(self, location: str) -> None:
+        """Initialize the error.
+
+        Args:
+            location: The location as requested, kept for the user message.
+        """
         self.location = location
         super().__init__(f"Location not found: {location}")

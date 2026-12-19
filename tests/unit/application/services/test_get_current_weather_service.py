@@ -26,9 +26,7 @@ class TestGetCurrentWeatherService:
     async def test_execute_returns_weather_data_for_valid_location(
         self, mock_weather_provider
     ):
-        """
-        Service should return weather data when provider returns data (happy path).
-        """
+        """Service returns the weather data from the provider (happy path)."""
         # Arrange
         expected_data = WeatherData(
             location="Madrid",

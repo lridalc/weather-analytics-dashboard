@@ -5,7 +5,7 @@ class TestRootEndpoint:
     """Test suite for root endpoint."""
 
     def test_api_root_endpoint_response_format(self, client):
-        """Verify root endpoint returns expected structure"""
+        """Verify root endpoint returns expected structure."""
         response = client.get("/")
         assert response.status_code == 200
         assert response.headers.get("content-type") == "application/json"

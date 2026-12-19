@@ -25,8 +25,7 @@ def client(app):
 
 @pytest.fixture
 def cli_runner():
-    """
-    Run CLI commands in-process for integration tests.
+    """Run CLI commands in-process for integration tests.
 
     Uses Click's CliRunner for fast execution and coverage tracking.
     Use this for testing CLI behavior and logic.
@@ -43,8 +42,7 @@ def cli_runner():
 
 @pytest.fixture
 def cli_subprocess():
-    """
-    Run CLI as subprocess for smoke tests.
+    """Run CLI as subprocess for smoke tests.
 
     Tests the actual installed entrypoint script.
     No coverage tracking, but verifies real-world execution.
@@ -69,8 +67,7 @@ def cli_subprocess():
 
 @pytest.fixture(autouse=True)
 def clear_env(request, monkeypatch):
-    """
-    Clear all Weather Analytics Dashboard environment variables before each test.
+    """Clear all Weather Analytics Dashboard environment variables before each test.
 
     This fixture runs automatically (autouse=True) to ensure complete test isolation.
     No need to declare it as a test argument.
@@ -104,8 +101,7 @@ def clear_env(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def run_outside_the_repository(tmp_path, monkeypatch):
-    """
-    Run every test in its own temporary directory.
+    """Run every test in its own temporary directory.
 
     Settings reads ".env" from the working directory, so a test run from the
     repository root would read the developer's own file and pass or fail depending
@@ -116,8 +112,7 @@ def run_outside_the_repository(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def reset_settings_cache():
-    """
-    Reset the get_settings() LRU cache before each test.
+    """Reset the get_settings() LRU cache before each test.
 
     This runs automatically to ensure that cached settings don't persist between tests,
     which would cause test isolation issues.
@@ -132,8 +127,7 @@ def reset_settings_cache():
 
 @pytest.fixture(autouse=True)
 def restore_root_logger():
-    """
-    Undo the root logger changes made by get_settings() and setup_logging().
+    """Undo the root logger changes made by get_settings() and setup_logging().
 
     Both may call logging.basicConfig(force=True), which leaves a plain StreamHandler
     bound to the stream pytest uses to capture this test's output. Once pytest
@@ -154,8 +148,7 @@ def restore_root_logger():
 
 @pytest.fixture
 def isolated_settings(tmp_path, monkeypatch):
-    """
-    Fixture for integration tests that need real .env file isolation.
+    """Fixture for integration tests that need real .env file isolation.
 
     Creates an isolated environment with:
     - Clean directory (tmp_path)
@@ -174,9 +167,7 @@ def isolated_settings(tmp_path, monkeypatch):
 
 @pytest.fixture
 def settings(request, isolated_settings):
-    """
-    Provide test settings.
-    """
+    """Provide test settings."""
     return isolated_settings(
         rate_limit_rpm=100,
         log_level="DEBUG",

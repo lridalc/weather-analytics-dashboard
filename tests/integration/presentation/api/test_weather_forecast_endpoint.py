@@ -1,33 +1,5 @@
 """Integration tests for the /weather/forecast endpoint."""
 
-# Cases, by section:
-#
-# --- Successful request ---
-# - returns 200 with location, resolved_location and daily_forecasts
-# - passes location, days and country_code to the service unchanged
-# - uses 5 days and no country code when both are omitted
-# - passes the country code in upper case
-# - passes the location without surrounding spaces
-#
-# --- Invalid location and country code (shared validators) ---
-# Every rejection also checks that the service is never awaited.
-# - rejects a missing location with 400 INVALID_INPUT
-# - rejects a blank location with 400 INVALID_INPUT
-# - rejects a bad country_code with 400 INVALID_INPUT
-#
-# --- Invalid days ---
-# Every rejection also checks that the service is never awaited.
-# - rejects 0, 17 and a negative number with 400 INVALID_INPUT
-# - rejects a non-integer ("abc", "2.5") with 400 INVALID_INPUT
-# - accepts the limits 1 and 16 and passes them to the service
-#
-# --- Error mapping ---
-# - maps each domain error to its status code and error body (same table as /current)
-# - leaves the traceback of an unexpected error to the server (not logged twice)
-#
-# --- Wired endpoint ---
-# - returns the forecast found by the real container (geocoding + forecast mocked)
-
 from datetime import date
 from unittest.mock import create_autospec
 

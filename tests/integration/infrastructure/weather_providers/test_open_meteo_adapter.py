@@ -584,7 +584,7 @@ class TestMalformedDailyForecast:
     async def test_lists_of_different_lengths_raise_invalid_response_error(
         self, adapter, httpx_mock, variable
     ):
-        """zip would silently drop the days beyond the shortest list."""
+        """Without this check, zip() would drop the days beyond the shortest list."""
         shorter = DAILY_BLOCK[variable][:1]
         httpx_mock.add_response(json=daily_response_with(variable, shorter))
 

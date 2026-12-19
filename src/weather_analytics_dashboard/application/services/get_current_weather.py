@@ -53,7 +53,7 @@ class GetCurrentWeatherService:
             location, country_code=country_code
         )
 
-        # The resolved place shows which match an ambiguous name got (ADR-027)
+        # The resolved place shows which match an ambiguous name got (ADR-027).
         resolved = weather_data.resolved_location
         logger.info(
             "Successfully retrieved current weather for %s: %s, %.1f °C",

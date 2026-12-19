@@ -61,7 +61,15 @@ extend-select = [
     "SIM", # flake8-simplify
     "RET", # flake8-return
     "G",   # flake8-logging-format (lazy %s logging, no f-strings)
+    "D",   # pydocstyle (docstrings)
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Test names already say what each test checks.
+"tests/**" = ["D1"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]

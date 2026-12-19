@@ -23,7 +23,7 @@ from weather_analytics_dashboard.presentation.errors import (
 logger = logging.getLogger(__name__)
 
 # Keyed by exception, not by error code: EXTERNAL_API_ERROR is 503 when the provider
-# is down and 502 when it answers something we cannot read.
+# is down and 502 when it answers something the app cannot read.
 _HTTP_STATUSES: dict[type[Exception], int] = {
     LocationNotFoundError: status.HTTP_404_NOT_FOUND,
     WeatherProviderRateLimitError: status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -56,7 +56,7 @@ class GetForecastWeatherService:
             location, days, country_code=country_code
         )
 
-        # The resolved place shows which match an ambiguous name got (ADR-027)
+        # The resolved place shows which match an ambiguous name got (ADR-027).
         resolved = forecast.resolved_location
         logger.info(
             "Successfully retrieved %d-day forecast for %s: %s",

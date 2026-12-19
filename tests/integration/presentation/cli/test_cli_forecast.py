@@ -1,43 +1,5 @@
 """Integration tests for the 'weather forecast' CLI command."""
 
-# Cases, by section:
-#
-# --- Successful forecast ---
-# - prints the place and one table row per day, exits with 0, nothing on stderr
-# - leaves out region and country code when the provider does not know them
-# - passes location, days and country code to the service unchanged
-# - uses 5 days and no country code when both are omitted
-# - passes the country code in upper case and the location without spaces
-#
-# --- Fewer days than requested ---
-# - prints the days found, notes the shortfall on stderr and exits with 0
-#
-# --- Invalid location and country code (shared validators) ---
-# Every rejection also checks that the service is never awaited.
-# - rejects a missing location and exits with 2
-# - rejects a blank location and exits with 2
-# - rejects a bad --country-code and exits with 2
-#
-# --- Invalid days ---
-# - rejects 0, 17, -1, "abc" and "2.5" and exits with 2, with the shared message
-# - accepts the limits 1 and 16
-#
-# --- Error mapping ---
-# - prints each error message to stderr and exits with its exit code (table of now)
-#
-# --- Container closing ---
-# - closes the container after printing the forecast
-# - closes the container also when the service fails
-#
-# --- Help ---
-# - explains --days with its range and default
-# - lists every exit code with its error code
-#
-# --- Wired command ---
-# - prints the forecast found by the wired provider (network mocked, forecast_days sent)
-# - explains an invalid configuration and exits with 1 without a traceback
-# - logs no traceback for a configuration error on its own (bootstrap replaced)
-
 from dataclasses import replace
 from datetime import date
 from unittest.mock import create_autospec

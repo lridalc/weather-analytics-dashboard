@@ -1,5 +1,4 @@
-"""
-Entrypoint fail-fast verification tests.
+"""Entrypoint fail-fast verification tests.
 
 These tests validate that the application fails fast and exits cleanly when
 configuration is invalid. This ensures the application never starts in a degraded or
@@ -14,7 +13,8 @@ class TestMainFailFast:
     """Verify application fails fast on invalid configuration."""
 
     def test_main_exits_with_code_1_on_invalid_config(self, tmp_path, monkeypatch):
-        """
+        """Exit with code 1 when the configuration is invalid.
+
         Given an environment with an invalid LOG_LEVEL,
         When main.py is executed as a module,
         Then the process should exit with code 1 (Error).
@@ -39,8 +39,8 @@ class TestMainFailFast:
         assert "Configuration validation failed" in result.stderr
 
     def test_main_exits_with_code_0_on_valid_config(self, tmp_path, monkeypatch):
-        """
-        Sanity check:
+        """Sanity check: exit with code 0 when the configuration is valid.
+
         Given a valid environment (no app variables and no .env file, as there are
         no required variables),
         When main.py is executed,

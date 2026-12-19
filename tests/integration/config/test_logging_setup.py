@@ -1,5 +1,4 @@
-"""
-Tests for logging configuration.
+"""Tests for logging configuration.
 
 They avoid fragile assertions tied to exact formatting or environment.
 """
@@ -71,8 +70,7 @@ class TestIdempotency:
 
     @pytest.mark.no_test_environment
     def test_setup_logging_is_idempotent(self, settings):
-        """
-        Calling setup_logging multiple times should not break logging.
+        """Calling setup_logging multiple times should not break logging.
 
         We avoid strict handler counting (fragile across environments), but ensure no
         uncontrolled growth happens.

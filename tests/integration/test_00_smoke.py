@@ -1,5 +1,4 @@
-"""
-Smoke tests to verify application entrypoints work without crashing.
+"""Smoke tests to verify application entrypoints work without crashing.
 
 These tests ONLY verify that the application can be imported and started.
 They do NOT test business logic, endpoints, or external integrations.
