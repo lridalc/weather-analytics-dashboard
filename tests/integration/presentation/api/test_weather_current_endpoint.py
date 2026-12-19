@@ -1,5 +1,6 @@
 """Integration tests for the /weather/current endpoint."""
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
@@ -221,6 +222,34 @@ class TestErrorMapping:
         assert response.json() == {
             "error": {"code": code, "message": error_message_for(exc)}
         }
+
+    # Logging of domain errors
+    # - a domain error that becomes INTERNAL_ERROR is logged as ERROR with its
+    #   traceback
+    # - a domain error with any other code stays a WARNING without traceback
+    def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
+        self, api_client, weather_service, caplog
+    ):
+        exc = WeatherProviderInvalidRequestError()
+        weather_service.execute.side_effect = exc
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        client.get("/weather/current", params={"location": "Atlantis"})
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert errors[0].exc_info[1] is exc
+
+    def test_logs_a_domain_error_with_another_code_as_a_warning_without_traceback(
+        self, api_client, weather_service, caplog
+    ):
+        weather_service.execute.side_effect = LocationNotFoundError("Atlantis")
+
+        api_client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
 
     def test_leaves_the_traceback_of_an_unexpected_error_to_the_server(
         self, api_client, weather_service, caplog

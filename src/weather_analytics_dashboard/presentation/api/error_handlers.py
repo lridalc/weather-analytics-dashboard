@@ -60,10 +60,18 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         """Return the status, code and message of a domain exception."""
-        logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
+        code = error_code_for(exc)
+        if code is ErrorCode.INTERNAL_ERROR:
+            # The user only gets the generic message: the traceback, with the
+            # chained cause, is what is left to find out what failed.
+            logger.error(
+                "Request failed with %s: %s", type(exc).__name__, exc, exc_info=exc
+            )
+        else:
+            logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
         return _error_response(
             _HTTP_STATUSES.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR),
-            error_code_for(exc),
+            code,
             error_message_for(exc),
         )
 

@@ -1,5 +1,6 @@
 """Integration tests for the 'weather now' CLI command."""
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
@@ -224,6 +225,33 @@ class TestErrorMapping:
         assert result.exit_code == exit_code
         assert result.stderr == f"Error: {error_message_for(exc)}\n"
         assert result.stdout == ""
+
+    # Logging of domain errors
+    # - a domain error that becomes INTERNAL_ERROR is logged as ERROR with its
+    #   traceback
+    # - a domain error with any other code stays a WARNING without traceback
+    def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
+        self, run_cli, weather_service, caplog
+    ):
+        exc = WeatherProviderInvalidRequestError()
+        weather_service.execute.side_effect = exc
+
+        run_cli(["now", "Atlantis"])
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert errors[0].exc_info[1] is exc
+
+    def test_logs_a_domain_error_with_another_code_as_a_warning_without_traceback(
+        self, run_cli, weather_service, caplog
+    ):
+        weather_service.execute.side_effect = LocationNotFoundError("Atlantis")
+
+        run_cli(["now", "Atlantis"])
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
 
 
 class TestContainerClosing:
