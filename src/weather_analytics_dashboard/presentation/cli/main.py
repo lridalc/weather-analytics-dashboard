@@ -17,12 +17,14 @@ from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import (
     DEFAULT_FORECAST_DAYS,
     MAX_FORECAST_DAYS,
+    MAX_HISTORY_ENTRIES_PER_PLACE,
     MIN_FORECAST_DAYS,
 )
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     DomainError,
     ForecastData,
+    HistoryEntry,
     ResolvedLocation,
     WeatherData,
 )
@@ -31,6 +33,7 @@ from weather_analytics_dashboard.presentation.errors import (
     error_code_for,
     error_message_for,
 )
+from weather_analytics_dashboard.presentation.history import group_by_place
 from weather_analytics_dashboard.presentation.validation import (
     InvalidInputError,
     normalize_country_code,
@@ -108,6 +111,17 @@ async def _get_forecast(
     try:
         return await container.get_forecast_weather_service.execute(
             location, days, country_code=country_code
+        )
+    finally:
+        await container.aclose()
+
+
+async def _get_history(
+    container: Container, location: str, country_code: str | None
+) -> tuple[HistoryEntry, ...]:
+    try:
+        return await container.get_query_history_service.execute(
+            location, country_code=country_code
         )
     finally:
         await container.aclose()
@@ -248,3 +262,63 @@ def forecast(
         )
     if not outcome.saved:
         _note_not_saved()
+
+
+@cli.command(
+    # Given here and not taken from the docstring, so that it reads the limit
+    # from its constant.
+    help="Show the saved queries of every place LOCATION leads to.\n\n"
+    f"Up to {MAX_HISTORY_ENTRIES_PER_PLACE} per place, grouped by place found.",
+    epilog=_EXIT_CODES_HELP,
+)
+@click.argument("location", callback=_validate_location)
+@click.option(
+    "--country-code",
+    callback=_validate_country_code,
+    help="Two-letter ISO-3166-1 country code to narrow the search (e.g., ES).",
+)
+@click.pass_obj
+def history(
+    container: Container | None, location: str, country_code: str | None
+) -> None:
+    """Show the saved queries of every place LOCATION leads to, grouped by place."""
+    try:
+        # Built here, after click has validated the arguments, so a rejected
+        # command never opens the HTTP client. Tests hand in a double instead.
+        if container is None:
+            container = bootstrap()
+        entries = asyncio.run(_get_history(container, location, country_code))
+    except DomainError as exc:
+        _log_domain_error(exc)
+        _fail(exc)
+    except ConfigurationError as exc:
+        # get_settings() has already logged what is wrong; a traceback adds nothing.
+        _fail(exc)
+    except Exception as exc:
+        logger.exception("Unexpected error while running the command")
+        _fail(exc)
+    if not entries:
+        click.echo(f"No saved queries found for '{location}'.")
+        return
+    for index, place in enumerate(group_by_place(entries)):
+        if index > 0:
+            click.echo()
+        click.echo(_format_place(place.resolved_location))
+        click.echo(f"{'Queried at (UTC)':<16}  {'Type':<8}  Result")
+        for entry in place.entries:
+            result = entry.result
+            if isinstance(result, WeatherData):
+                query_type = "current"
+                summary = (
+                    f"{result.temperature} °C at {result.timestamp:%Y-%m-%d %H:%M} UTC"
+                )
+            else:
+                days = result.daily_forecasts
+                query_type = "forecast"
+                first, last = days[0].date, days[-1].date
+                summary = (
+                    f"1 day, {first}"
+                    if len(days) == 1
+                    else f"{len(days)} days, {first} to {last}"
+                )
+            click.echo(f"{entry.queried_at:%Y-%m-%d %H:%M}  {query_type:<8}  {summary}")
