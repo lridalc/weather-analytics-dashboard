@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
+    GetQueryHistoryService,
 )
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
 from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
@@ -42,6 +43,7 @@ class Container:
         history_repository: Query history, typed as its domain port
         get_current_weather_service: Current weather use case
         get_forecast_weather_service: Daily forecast use case
+        get_query_history_service: Query history use case
     """
 
     settings: Settings
@@ -51,6 +53,7 @@ class Container:
     history_repository: HistoryRepositoryPort
     get_current_weather_service: GetCurrentWeatherService
     get_forecast_weather_service: GetForecastWeatherService
+    get_query_history_service: GetQueryHistoryService
 
     async def aclose(self) -> None:
         """Release the resources the container owns: HTTP client and database."""
@@ -125,6 +128,7 @@ def bootstrap(settings: Settings | None = None) -> Container:
     get_forecast_weather_service = GetForecastWeatherService(
         weather_provider, history_repository, clock
     )
+    get_query_history_service = GetQueryHistoryService(history_repository)
 
     container = Container(
         settings=settings,
@@ -134,6 +138,7 @@ def bootstrap(settings: Settings | None = None) -> Container:
         history_repository=history_repository,
         get_current_weather_service=get_current_weather_service,
         get_forecast_weather_service=get_forecast_weather_service,
+        get_query_history_service=get_query_history_service,
     )
 
     logger.info("✅ Dependency graph built successfully")

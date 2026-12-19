@@ -6,7 +6,7 @@ We explicitly avoid testing:
 - Caching behavior (covered elsewhere)
 """
 
-from datetime import UTC
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -14,9 +14,15 @@ import pytest
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
+    GetQueryHistoryService,
 )
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.domain import (
+    HistoryEntry,
+    ResolvedLocation,
+    WeatherData,
+)
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
@@ -119,6 +125,30 @@ class TestWiring:
         assert isinstance(
             container.get_forecast_weather_service, GetForecastWeatherService
         )
+
+    async def test_query_history_service_reads_the_history_repository(self, settings):
+        """bootstrap() should build the history use case on the wired repository."""
+        container = bootstrap(settings=settings)
+        entry = HistoryEntry(
+            queried_at=datetime(2026, 12, 19, 9, tzinfo=UTC),
+            result=WeatherData(
+                location="Madrid",
+                resolved_location=ResolvedLocation(
+                    name="Madrid", region="Madrid", country_code="ES"
+                ),
+                temperature=8.5,
+                timestamp=datetime(2026, 12, 19, 9, tzinfo=UTC),
+            ),
+        )
+
+        try:
+            await container.history_repository.save(entry)
+            entries = await container.get_query_history_service.execute("Madrid")
+        finally:
+            await container.aclose()
+
+        assert isinstance(container.get_query_history_service, GetQueryHistoryService)
+        assert entries == (entry,)
 
     async def test_lookup_goes_through_geocoding_then_weather_urls_from_settings(
         self, isolated_settings, httpx_mock
