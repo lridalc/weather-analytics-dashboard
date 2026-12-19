@@ -1,6 +1,7 @@
 """Integration tests for the OpenAPI schema served at /openapi.json and /docs."""
 
 from importlib.metadata import version
+from typing import ClassVar
 
 import pytest
 
@@ -44,7 +45,7 @@ class TestWeatherResponses:
 class TestErrorExamples:
     """Each documented error shows examples with its own code and message."""
 
-    EXPECTED_CODES = {
+    EXPECTED_CODES: ClassVar[dict[str, set[str]]] = {
         "400": {"INVALID_INPUT"},
         "404": {"LOCATION_NOT_FOUND"},
         "500": {"INTERNAL_ERROR"},
@@ -100,7 +101,10 @@ class TestErrorExamples:
 class TestHistoryResponses:
     """The history route reads only the local history, so it has fewer errors."""
 
-    HISTORY_ERRORS = {"400": "INVALID_INPUT", "500": "INTERNAL_ERROR"}
+    HISTORY_ERRORS: ClassVar[dict[str, str]] = {
+        "400": "INVALID_INPUT",
+        "500": "INTERNAL_ERROR",
+    }
 
     def test_documents_only_the_statuses_it_can_return(self, schema):
         responses = schema["paths"]["/weather/history"]["get"]["responses"]

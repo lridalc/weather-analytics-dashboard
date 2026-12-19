@@ -32,6 +32,7 @@ class TestMainFailFast:
             [sys.executable, "-m", "weather_analytics_dashboard.main"],
             capture_output=True,
             text=True,
+            check=False,
         )
 
         # 3. Assert
@@ -57,6 +58,7 @@ class TestMainFailFast:
             [sys.executable, "-m", "weather_analytics_dashboard.main"],
             capture_output=True,
             text=True,
+            check=False,
         )
 
         assert result.returncode == 0

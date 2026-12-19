@@ -1,7 +1,7 @@
 # 🌦 Weather Analytics Dashboard
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.135+-green.svg)](https://fastapi.tiangolo.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168+-green.svg)](https://fastapi.tiangolo.com/)
 [![uv](https://img.shields.io/badge/uv-Package%20Manager-purple.svg)](https://github.com/astral-sh/uv)
 [![SQLite](https://img.shields.io/badge/SQLite-Async-blue.svg)](https://www.sqlite.org/)
 [![Architecture](https://img.shields.io/badge/architecture-clean%20architecture-blue)](docs/architecture.md)
@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.4.0 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`). Next: retry and resilience (v0.5.0).
+> 🚧 **PROJECT STATUS:** v0.4.1 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with up-to-date dependencies. Next: retry and resilience (v0.5.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -73,6 +73,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | 0.2.0   | Current Weather API (`/weather/current`) | ✅     |
 | 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
 | 0.4.0   | History Persistence (`/weather/history`) | ✅     |
+| 0.4.1   | Dependency Upgrade (security fixes)      | ✅     |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
 | 0.7.0   | Web Dashboard                            | -      |

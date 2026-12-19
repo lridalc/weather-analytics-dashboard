@@ -304,8 +304,10 @@ class TestErrorMapping:
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert [r.getMessage() for r in errors] == [
-            "Command failed with HistoryStorageError: "
-            "OperationalError: database is locked"
+            (
+                "Command failed with HistoryStorageError: "
+                "OperationalError: database is locked"
+            )
         ]
         assert errors[0].exc_info is None
 

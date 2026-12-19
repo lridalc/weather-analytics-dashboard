@@ -1,5 +1,6 @@
 """Unit tests for the domain exceptions."""
 
+import itertools
 import sqlite3
 
 from weather_analytics_dashboard.domain import HistoryStorageError
@@ -7,7 +8,7 @@ from weather_analytics_dashboard.domain import HistoryStorageError
 
 def _chain(*errors: BaseException) -> BaseException:
     """Chain the errors as 'raise ... from ...' does: each one caused by the next."""
-    for error, cause in zip(errors, errors[1:], strict=False):
+    for error, cause in itertools.pairwise(errors):
         error.__cause__ = cause
     return errors[0]
 
