@@ -175,3 +175,6 @@ class TestInfo:
 
     def test_describes_the_forecast(self, schema):
         assert "forecast" in schema["info"]["description"].lower()
+
+    def test_describes_the_query_history(self, schema):
+        assert "query history" in schema["info"]["description"].lower()
