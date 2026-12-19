@@ -6,6 +6,8 @@ We explicitly avoid testing:
 - Caching behavior (covered elsewhere)
 """
 
+from datetime import UTC
+
 import httpx
 import pytest
 
@@ -146,6 +148,33 @@ class TestWiring:
             ("weather.test", "/v1/forecast"),
         ]
         assert weather.temperature == 8.5
+
+    async def test_current_weather_query_is_saved_to_the_history_repository(
+        self, settings, httpx_mock
+    ):
+        """The wired use case should save each query, timed in UTC, to the history."""
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            outcome = await container.get_current_weather_service.execute("Madrid")
+            entries = await container.history_repository.get_last("Madrid")
+        finally:
+            await container.aclose()
+
+        assert outcome.saved
+        (entry,) = entries
+        assert entry.result == outcome.result
+        assert entry.queried_at.tzinfo is UTC
 
     def test_http_client_uses_request_timeout_from_settings(self, isolated_settings):
         """The shared HTTP client should time out after request_timeout_seconds."""

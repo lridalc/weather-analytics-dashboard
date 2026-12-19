@@ -1,5 +1,6 @@
 """Weather endpoint routes."""
 
+from dataclasses import asdict
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, status
@@ -187,10 +188,13 @@ async def get_current_weather(
     """Current weather endpoint.
 
     Returns:
-        CurrentWeatherResponse: Requested location, place found and temperature.
+        CurrentWeatherResponse: Requested location, place found, temperature and
+            whether the query was saved to the history.
     """
-    weather = await service.execute(location, country_code=country_code)
-    return CurrentWeatherResponse.model_validate(weather)
+    outcome = await service.execute(location, country_code=country_code)
+    return CurrentWeatherResponse.model_validate(
+        {**asdict(outcome.result), "saved_to_history": outcome.saved}
+    )
 
 
 @router.get(

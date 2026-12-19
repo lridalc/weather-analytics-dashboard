@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import URL
@@ -114,7 +115,9 @@ def bootstrap(settings: Settings | None = None) -> Container:
         history_engine, MAX_HISTORY_ENTRIES_PER_PLACE
     )
 
-    get_current_weather_service = GetCurrentWeatherService(weather_provider)
+    get_current_weather_service = GetCurrentWeatherService(
+        weather_provider, history_repository, clock=lambda: datetime.now(UTC)
+    )
     get_forecast_weather_service = GetForecastWeatherService(weather_provider)
 
     container = Container(

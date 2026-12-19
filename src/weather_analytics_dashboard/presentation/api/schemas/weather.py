@@ -34,6 +34,13 @@ class CurrentWeatherResponse(BaseModel):
     resolved_location: ResolvedLocationResponse
     temperature: float = Field(description="Temperature in Celsius.", examples=[17.6])
     timestamp: datetime = Field(description="When the data was collected (UTC).")
+    saved_to_history: bool = Field(
+        description=(
+            "Whether the query was saved to the history. False if the history could"
+            " not be written; the weather is returned all the same."
+        ),
+        examples=[True],
+    )
 
 
 class DailyForecastResponse(BaseModel):

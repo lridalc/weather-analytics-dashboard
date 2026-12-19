@@ -11,6 +11,7 @@ from typing import NoReturn
 
 import click
 
+from weather_analytics_dashboard.application import QueryOutcome
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import (
@@ -92,7 +93,7 @@ def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int
 # query and the closing must run in the same asyncio.run.
 async def _get_weather(
     container: Container, location: str, country_code: str | None
-) -> WeatherData:
+) -> QueryOutcome[WeatherData]:
     try:
         return await container.get_current_weather_service.execute(
             location, country_code=country_code
@@ -129,6 +130,11 @@ def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[s
         for day in daily_forecasts
     ]
     return [header, *rows]
+
+
+def _note_not_saved() -> None:
+    # On stderr, like the note on missing days: stdout keeps only the weather.
+    click.echo("Note: this query could not be saved to the history.", err=True)
 
 
 def _log_domain_error(exc: DomainError) -> None:
@@ -172,7 +178,7 @@ def now(container: Container | None, location: str, country_code: str | None) ->
         # command never opens the HTTP client. Tests hand in a double instead.
         if container is None:
             container = bootstrap()
-        weather = asyncio.run(_get_weather(container, location, country_code))
+        outcome = asyncio.run(_get_weather(container, location, country_code))
     except DomainError as exc:
         _log_domain_error(exc)
         _fail(exc)
@@ -182,9 +188,12 @@ def now(container: Container | None, location: str, country_code: str | None) ->
     except Exception as exc:
         logger.exception("Unexpected error while running the command")
         _fail(exc)
+    weather = outcome.result
     click.echo(_format_place(weather.resolved_location))
     click.echo(f"Temperature: {weather.temperature} °C")
     click.echo(f"Time: {weather.timestamp:%Y-%m-%d %H:%M} UTC")
+    if not outcome.saved:
+        _note_not_saved()
 
 
 @cli.command(epilog=_EXIT_CODES_HELP)
