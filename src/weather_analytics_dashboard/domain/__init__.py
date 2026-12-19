@@ -9,14 +9,22 @@ from .exceptions import (
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
-from .models import DailyForecast, ForecastData, ResolvedLocation, WeatherData
-from .ports import WeatherProviderPort
+from .models import (
+    DailyForecast,
+    ForecastData,
+    HistoryEntry,
+    ResolvedLocation,
+    WeatherData,
+)
+from .ports import HistoryRepositoryPort, WeatherProviderPort
 
 __all__ = [
     "DailyForecast",
     "ForecastData",
+    "HistoryEntry",
     "ResolvedLocation",
     "WeatherData",
+    "HistoryRepositoryPort",
     "WeatherProviderPort",
     "DomainError",
     "WeatherProviderError",

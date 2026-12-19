@@ -25,6 +25,10 @@ MIN_FORECAST_DAYS = 1
 MAX_FORECAST_DAYS = 16
 DEFAULT_FORECAST_DAYS = 5
 
+# History
+# Entries kept per resolved place; the oldest query goes first (FIFO by queried_at).
+MAX_HISTORY_ENTRIES_PER_PLACE = 10
+
 # Observability defaults
 type Environment = Literal["dev", "test", "prod"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
