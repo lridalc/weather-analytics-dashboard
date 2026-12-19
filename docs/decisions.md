@@ -24,7 +24,7 @@
 ## Non-decisions (obvious choices not requiring ADRs)
 
 - Python 3.12+ with `uv` as package manager
-- `ruff` for linting/formatting (fast, replaces flake8/black/isort)
+- `ruff` for linting/formatting (fast, replaces flake8/black/isort), including docstrings in the Google convention
 - Type hints on all public APIs, checked by mypy (not strict mode: `warn_return_any` and `possibly-undefined` on top of the defaults)
 
 ---
@@ -77,6 +77,9 @@ Each ADR follows this structure:
 | ADR-028 | Error Handling | Error mapping location           | Presentation layer                 | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | ADR-029 | External       | Daily forecast                   | Local days, 1-16 range             | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
 | ADR-030 | External       | Forecast days without data       | Trailing empty days left out       | [🔗](#adr-030-forecast-days-without-data-left-out) |
+| ADR-031 | Data           | History search and retention     | By place found, 10 per place       | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| ADR-032 | Data           | History storage                  | One SQLite table, result as JSON   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
+| ADR-033 | Data           | Saving each query                | In the use case, with a saved flag | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
 
 ---
 
@@ -554,7 +557,7 @@ If persistence becomes trivial or tightly coupled to domain.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy): the domain models are frozen dataclasses, not Pydantic models, and the SQLAlchemy records live in the infrastructure, apart from them.
 
 ### Context
 
@@ -1427,7 +1430,7 @@ If users need non-English input or output (a configurable query language), or a 
 
 ### Status
 
-Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code).
+Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code). Amended by [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (history storage errors).
 
 ### Context
 
@@ -1548,7 +1551,7 @@ If a second provider with a different day range is added, or if users need hourl
 
 ### Status
 
-Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range).
+Accepted. Amends [ADR-029](#adr-029-daily-forecast-local-days-two-part-model-and-day-range). Since 2026-12-06 the cut is no longer silent in the CLI, which notes it on stderr, nor in the logs; the API response still does not say it.
 
 ### Context
 
@@ -1582,6 +1585,158 @@ If users need to know that a day was dropped, or if a provider marks missing val
 
 ---
 
+## ADR-031: History: Entries, Search by Place Found and Retention per Place
+
+### Status
+
+Accepted. Amends [ADR-028](#adr-028-error-mapping-in-the-presentation-layer) (one more domain exception to map). Amended by [ADR-033](#adr-033-history-saving-each-query-in-its-use-case) (only a storage error leaves the query standing, and how the user is told). Builds on [ADR-011](#adr-011-database-access-repository-pattern): the repository interface returns domain entities.
+
+### Context
+
+The scope asks for the last 10 queries of a location, with at most 10 kept per location. But one place is asked for in different ways ("lond", "London", "Londres"), and two places can share a name (London in England and London in Ontario). A history keyed by the text typed would split one place into several histories. Looking the place up in the geocoding service first would add a network call to read a local table.
+
+### Decision
+
+- **Entry:** `HistoryEntry` holds when the query was made (`queried_at`, in UTC) and what it returned (`result`, a `WeatherData` or a `ForecastData`). The location as requested and the place found are already in the result, so the entry does not repeat them and cannot contradict them. The kind of query is the kind of result, and forecasts are kept as well as current weather
+- **Search:** `get_last(location, country_code=None)` matches the text, ignoring case as `str.casefold()` does ("ZÜRICH" equals "Zürich" and "ß" equals "ss"), with the location as requested or with the name of the place found. Every repository folds the texts with `casefold()` in Python, not with the case rules of its database, so all of them match the same texts. It then returns every entry of the places that matched, most recent first; of two entries with the same `queried_at`, the one saved last comes first. So "lond" also brings what was asked as "london" if "lond" once found London, and a place "lond" never found is left out. A `country_code` keeps only the places of that country. When nothing matches the result is empty, not an error. The geocoding service is not called
+- **Retention:** at most 10 entries per place found (name, region and country code), not per text typed. Saving one more drops the oldest by `queried_at`, even if it is the entry just saved, and of two entries with the same `queried_at` the one saved first is the older
+- **Errors:** `HistoryStorageError` is a domain error, not a provider error, and the infrastructure raises it when the history cannot be saved or read
+  - **Reading** (`get_last`): it maps to `INTERNAL_ERROR` (500 in the API, exit code 1 in the CLI) with the generic message, and the details go only to the logs
+  - **Saving after a successful query:** the query still succeeds. The service logs the failure and returns the weather with a notice that it was not saved, so the user knows why it will be missing from the history. The history never takes down the main query
+
+### Rationale
+
+- The history of a place is everything asked about it, however it was typed: the user expects "London" to show what "lond" found
+- Comparing text with names already stored needs no network call, and the domain keeps treating the location as opaque text
+- Matching also the text as requested covers names the provider spells differently ("Londres", "Atlantis, Maryland"), which would never equal the resolved name
+- Widening by place, not by name, keeps the two Londons apart unless the text led to both
+- Counting the limit per place keeps one busy place from pushing out the entries of another
+- Dropping by `queried_at` matches the order the entries are returned in: what is dropped is what would be listed last
+- Breaking ties by the order saved fixes that order in the contract, so it never depends on how a database sorts equal values
+- Repeating the location inside the entry would allow an entry whose location and result disagree
+- A failure in a secondary feature should not hide a result the user already has
+
+### Consequences
+
+**Positive:**
+
+- One history per place, however it was asked for, with no network call to read it
+- The same contract fits any repository: the in-memory fake and the SQLite one run the same tests
+- A storage failure never reaches the user with its details
+
+**Negative:**
+
+- A text only finds a place if it was used to ask for it, or if it equals the name the provider gave: "Londres" shows nothing if London was only asked for as "London"
+- A query can return more than 10 entries when the text leads to several places
+- Reading the location of an entry goes through its result (`entry.result.location`)
+
+### When to Revisit
+
+If users look for places by names that were never asked for (then aliases or a places table), or if the history grows beyond what a scan per query can serve.
+
+---
+
+## ADR-032: History Storage: One SQLite Table Through SQLAlchemy
+
+### Status
+
+Accepted. Builds on [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql) (SQLite), [ADR-012](#adr-012-domain-vs-orm-separate-models) (storage records apart from the domain models) and [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (what the history keeps and how it is searched).
+
+### Context
+
+ADR-031 says what an entry holds and how the history is searched, not how SQLite keeps it. A result comes in two shapes: the current weather, and a forecast with one row of temperatures per day. The history is a secondary feature, which must never take down the main query. The project already lists SQLAlchemy async and aiosqlite in its stack.
+
+### Decision
+
+- **Access:** SQLAlchemy 2.0 async, with aiosqlite as its driver (`sqlite+aiosqlite`). `HistoryRecord`, in the infrastructure, describes the table; the repository turns records into `HistoryEntry` and back, and never hands a record out
+- **Table:** one table, `history_entries`, with a column only for what a query searches, groups or sorts by: `id` (grows with every entry saved and breaks ties), `queried_at`, `location_folded` and `resolved_name_folded` (folded with `casefold()` in Python), and `resolved_name`, `resolved_region` and `resolved_country_code`. The result is kept whole as JSON, with `result_type` (`current` or `forecast`) saying which model to read it back as. Datetimes are stored in UTC and come back aware. Places are compared with `IS`, not `=`, because a place may lack its region or its country
+- **Location:** `HISTORY_DATABASE_PATH`, `data/history.db` by default, relative to the working directory like the `.env` file. In Docker it points into the data volume
+- **Creation:** the engine is built in `bootstrap()` and opens no connection; `Container.aclose()` disposes of it. The repository creates the folder, the file and the table the first time it is used, and logs at INFO when it creates the file
+- **Retention:** the entries beyond the limit are dropped in the same transaction as the save
+- **Migrations:** none yet
+
+### Rationale
+
+- SQLAlchemy is already the project's ORM (ADR-002, ADR-012) and builds parameterized queries; aiosqlite keeps every call async
+- Columns only for what SQL uses keep one table and simple queries: the rest of a result is only ever read whole
+- The folded copies serve the search, which ignores case (ADR-031); the exact columns serve the grouping, so two places that fold alike ("Gießen" and "Giessen") stay apart, as in the fake
+- A path relative to the working directory follows the same rule as the `.env` file: one rule for where the application keeps its files
+- Creating the database on first use means a path that cannot be written only breaks the history, never the start up (ADR-031)
+- Dropping in the same transaction never leaves more entries than the limit for a reader to see
+
+### Consequences
+
+**Positive:**
+
+- The SQLite repository passes the same contract tests as the in-memory fake
+- The application starts whatever the state of the history file
+- One table, easy to inspect with any SQLite tool
+
+**Negative:**
+
+- Temperatures and forecast days cannot be queried with SQL
+- Like the `.env` file, the history depends on the folder the application starts from
+- Until there are migrations, a schema change needs its own handling of existing files
+- The first call of a run does extra work (logged when it creates the file)
+
+### When to Revisit
+
+When the schema changes and there is real data to keep (then migrations, with Alembic); if analytics need to query the results (then columns or a table for them); or if the history moves to a server database.
+
+---
+
+## ADR-033: History: Saving Each Query in Its Use Case
+
+### Status
+
+Accepted. Amends [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (only a storage error leaves the query standing, and how the user is told). Builds on [ADR-022](#adr-022-dependency-injection-strategy-composition-root-manual-di) (the clock is built in the composition root, like every dependency).
+
+### Context
+
+ADR-031 says that a query that succeeds is saved to the history, and that a failure to save never takes down the query: the user gets the weather with a notice. It does not say where the query is saved, how the notice reaches the API and the CLI, which time is recorded, or which failures count as a failure to save.
+
+### Decision
+
+- **Where:** `GetCurrentWeatherService` and `GetForecastWeatherService` save a `HistoryEntry` after the provider returns. A query the provider fails is not saved. The presentation never sees the repository
+- **Outcome:** `execute` returns a `QueryOutcome[T]`, a frozen generic dataclass in the application layer with `result` (the `WeatherData` or `ForecastData`) and `saved` (whether the entry was saved). The domain models do not change
+- **API:** `/weather/current` and `/weather/forecast` always include `saved_to_history` (`true` or `false`), with status 200 either way
+- **CLI:** the command prints the weather and exits with code 0. When the query was not saved, it adds `Note: this query could not be saved to the history.` on stderr (in the forecast, after the note on missing days)
+- **Time:** `queried_at` comes from an injected clock (`Callable[[], datetime]`, aware and in UTC), read just before the provider call. `bootstrap()` builds one clock for both services; tests pass their own
+- **Failures:** the service catches only `HistoryStorageError`. It logs it at WARNING on one line with the type and message of its root cause (followed through `__cause__`), without the traceback. Any other exception from the repository propagates, and the query ends in `INTERNAL_ERROR`
+- **Reading:** `GetQueryHistoryService` returns the entries as one tuple, most recent first, current weather and forecasts mixed. Each interface groups them by place as it needs
+
+### Rationale
+
+- Saving is part of asking for the weather: done in the use case, the API, the CLI and the future dashboard all save the same way
+- Whether a query was saved describes this call, not the weather, so it travels next to the result instead of inside it; one generic type serves both queries
+- A field that is always there gives clients one shape to read: a missing field could mean "not saved" or "older version"
+- The note goes to stderr so stdout keeps only the weather, for anyone who pipes it
+- Reading the clock before the call records when the user asked, not when the provider answered; an injected clock makes that time testable without patching the system clock
+- ADR-031 protects the query from the history failing as storage: a full disk or a file that cannot be written, which the user can do nothing about. Any other exception is a bug in the code, not a failure of the history: caught, it would turn into a warning behind a 200 and leave the history broken without anyone noticing. So letting it through does not contradict ADR-031
+- In the CLI the logs share the terminal with a command that worked: a traceback (about 30 lines) would bury the result. The root cause (for example `OperationalError: unable to open database file`) already says what to fix; the rest of the traceback goes through SQLAlchemy and adds nothing a user can act on (corrected on 2026-12-19: this reason said the SQL statement and its values do not belong in the logs, but the logs are for whoever runs the service, and they already hold the location asked for)
+- The history service returns data, not a layout: grouping by place is a presentation choice
+
+### Consequences
+
+**Positive:**
+
+- Every interface saves and reports in the same way
+- A storage failure reaches the user as a notice and the logs as one readable line, never as an error
+- Tests fix the time with a plain function, without freezing the clock
+
+**Negative:**
+
+- The save step is repeated in the two services (it is extracted when a third use case saves queries)
+- Every caller of `execute` reads the weather through `outcome.result`
+- The warning has no traceback: to see the whole chain, the failure has to be reproduced
+- A client that ignores `saved_to_history` will not know why a query is missing from the history
+
+### When to Revisit
+
+When a third use case saves queries (then extract the save step); if saving slows the response down enough to notice (then save after answering); or if a client needs to know why a query was not saved.
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1598,7 +1753,7 @@ If users need to know that a day was dropped, or if a provider marks missing val
 | **Configuration**   | Pydantic Settings       | [ADR-016](#adr-016-configuration-management-pydantic-settings) |
 | **HTTP Client**     | HTTPX                   | [ADR-008](#adr-008-http-client-httpx-async-vs-requests) |
 | **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff) |
-| **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql) |
+| **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql), [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | **ORM**             | SQLAlchemy 2.0+ (async) | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
 | **Cache Strategy**  | In-memory dict + TTL    | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache), [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) |
 | **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection) |
@@ -1665,3 +1820,12 @@ If users need to know that a day was dropped, or if a provider marks missing val
 | 2026-11-29 | ADR-028 | Error mapping in the presentation layer           | Accepted   | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | 2026-11-29 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
 | 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Accepted   | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| 2026-12-06 | ADR-030 | Forecast days without data left out               | Accepted   | [🔗](#adr-030-forecast-days-without-data-left-out) |
+| 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Amended    | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| 2026-12-18 | ADR-031 | History search by place found, 10 per place       | Accepted   | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| 2026-12-18 | ADR-028 | Error mapping in the presentation layer           | Amended    | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
+| 2026-12-19 | ADR-032 | One SQLite table for the history, result as JSON  | Accepted   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
+| 2026-12-19 | ADR-012 | Separate domain and ORM models                    | Amended    | [🔗](#adr-012-domain-vs-orm-separate-models) |
+| 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Accepted   | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
+| 2026-12-19 | ADR-031 | History search by place found, 10 per place       | Amended    | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Corrected  | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |

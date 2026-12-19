@@ -1,47 +1,17 @@
 """Integration tests for the 'weather forecast' CLI command."""
 
-# Cases, by section:
-#
-# --- Successful forecast ---
-# - prints the place and one table row per day, exits with 0, nothing on stderr
-# - leaves out region and country code when the provider does not know them
-# - passes location, days and country code to the service unchanged
-# - uses 5 days and no country code when both are omitted
-# - passes the country code in upper case and the location without spaces
-#
-# --- Invalid location and country code (shared validators) ---
-# Every rejection also checks that the service is never awaited.
-# - rejects a missing location and exits with 2
-# - rejects a blank location and exits with 2
-# - rejects a bad --country-code and exits with 2
-#
-# --- Invalid days ---
-# - rejects 0, 17, -1, "abc" and "2.5" and exits with 2, with the shared message
-# - accepts the limits 1 and 16
-#
-# --- Error mapping ---
-# - prints each error message to stderr and exits with its exit code (table of now)
-#
-# --- Container closing ---
-# - closes the container after printing the forecast
-# - closes the container also when the service fails
-#
-# --- Help ---
-# - explains --days with its range and default
-# - lists every exit code with its error code
-#
-# --- Wired command ---
-# - prints the forecast found by the wired provider (network mocked, forecast_days sent)
-# - explains an invalid configuration and exits with 1 without a traceback
-# - logs no traceback for a configuration error on its own (bootstrap replaced)
-
+import logging
+from dataclasses import replace
 from datetime import date
 from unittest.mock import create_autospec
 
 import pytest
 from click.testing import CliRunner
 
-from weather_analytics_dashboard.application import GetForecastWeatherService
+from weather_analytics_dashboard.application import (
+    GetForecastWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.bootstrap import Container
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
@@ -70,25 +40,28 @@ INVALID_DAYS_MESSAGE = "Invalid value for '--days': must be an integer from 1 to
 def forecast_service():
     """Stand in for the use case, returning a two-day forecast of Atlantis (ZA)."""
     service = create_autospec(GetForecastWeatherService, instance=True)
-    service.execute.return_value = ForecastData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=ForecastData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            daily_forecasts=(
+                DailyForecast(
+                    date=date(2026, 12, 6),
+                    min_temperature=12.1,
+                    max_temperature=19.3,
+                    avg_temperature=15.7,
+                ),
+                DailyForecast(
+                    date=date(2026, 12, 7),
+                    min_temperature=11.0,
+                    max_temperature=21.5,
+                    avg_temperature=16.2,
+                ),
+            ),
         ),
-        daily_forecasts=[
-            DailyForecast(
-                date=date(2026, 12, 6),
-                min_temperature=12.1,
-                max_temperature=19.3,
-                avg_temperature=15.7,
-            ),
-            DailyForecast(
-                date=date(2026, 12, 7),
-                min_temperature=11.0,
-                max_temperature=21.5,
-                avg_temperature=16.2,
-            ),
-        ],
+        saved=True,
     )
     return service
 
@@ -115,7 +88,7 @@ class TestWeatherForecastCommand:
     """Successful forecast request."""
 
     def test_prints_the_place_and_one_table_row_per_day_and_exits_with_0(self, run_cli):
-        result = run_cli(["forecast", "Atlantis"])
+        result = run_cli(["forecast", "Atlantis", "--days=2"])
 
         assert result.exit_code == 0
         assert result.stdout == (
@@ -129,8 +102,15 @@ class TestWeatherForecastCommand:
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, forecast_service
     ):
-        forecast_service.execute.return_value.resolved_location = ResolvedLocation(
-            name="Atlantis", region=None, country_code=None
+        outcome = forecast_service.execute.return_value
+        forecast_service.execute.return_value = replace(
+            outcome,
+            result=replace(
+                outcome.result,
+                resolved_location=ResolvedLocation(
+                    name="Atlantis", region=None, country_code=None
+                ),
+            ),
         )
 
         result = run_cli(["forecast", "Atlantis"])
@@ -164,6 +144,54 @@ class TestWeatherForecastCommand:
 
         forecast_service.execute.assert_awaited_once_with(
             "Pamplona", 5, country_code="ES"
+        )
+
+
+class TestFewerDaysThanRequested:
+    """The provider may have no data yet for the last days (ADR-030)."""
+
+    def test_prints_the_days_found_and_notes_the_shortfall_on_stderr(self, run_cli):
+        result = run_cli(["forecast", "Atlantis", "--days=3"])
+
+        assert result.exit_code == 0
+        assert len(result.stdout.splitlines()) == 4  # place, header and two days
+        assert result.stderr == (
+            "Note: 2 of the 3 days requested are shown; "
+            "the provider has no data for the rest yet.\n"
+        )
+
+
+class TestNotSaved:
+    """A forecast that could not be saved is shown all the same, with a note."""
+
+    def test_prints_the_forecast_and_a_note_on_stderr_and_exits_with_0(
+        self, run_cli, forecast_service
+    ):
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value, saved=False
+        )
+
+        result = run_cli(["forecast", "Atlantis", "--days=2"])
+
+        assert result.exit_code == 0
+        assert len(result.stdout.splitlines()) == 4  # place, header and two days
+        assert result.stderr == (
+            "Note: this query could not be saved to the history.\n"
+        )
+
+    def test_prints_both_notes_when_days_are_missing_and_saving_failed(
+        self, run_cli, forecast_service
+    ):
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value, saved=False
+        )
+
+        result = run_cli(["forecast", "Atlantis", "--days=3"])
+
+        assert result.stderr == (
+            "Note: 2 of the 3 days requested are shown; "
+            "the provider has no data for the rest yet.\n"
+            "Note: this query could not be saved to the history.\n"
         )
 
 
@@ -203,8 +231,8 @@ class TestInvalidLocationAndCountryCode:
         forecast_service.execute.assert_not_awaited()
 
 
-class TestInvalidDays:
-    """Rejection of a --days value outside 1 to 16, the range Open-Meteo accepts.
+class TestDaysRange:
+    """Accepted and rejected --days values: 1 to 16, the range Open-Meteo accepts.
 
     The value goes as --days=VALUE so that click never reads -1 as another option.
     """
@@ -262,6 +290,33 @@ class TestErrorMapping:
         assert result.stderr == f"Error: {error_message_for(exc)}\n"
         assert result.stdout == ""
 
+    # Logging of domain errors
+    # - a domain error that becomes INTERNAL_ERROR is logged as ERROR with its
+    #   traceback
+    # - a domain error with any other code stays a WARNING without traceback
+    def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
+        self, run_cli, forecast_service, caplog
+    ):
+        exc = WeatherProviderInvalidRequestError()
+        forecast_service.execute.side_effect = exc
+
+        run_cli(["forecast", "Atlantis"])
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert errors[0].exc_info[1] is exc
+
+    def test_logs_a_domain_error_with_another_code_as_a_warning_without_traceback(
+        self, run_cli, forecast_service, caplog
+    ):
+        forecast_service.execute.side_effect = LocationNotFoundError("Atlantis")
+
+        run_cli(["forecast", "Atlantis"])
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
+
 
 class TestContainerClosing:
     """The container's resources are released after every command."""
@@ -303,9 +358,7 @@ class TestHelp:
 class TestWiredCommand:
     """Command through the real container, with only the network mocked."""
 
-    def test_prints_the_forecast_found_by_the_wired_provider(
-        self, isolated_settings, httpx_mock
-    ):
+    def test_prints_the_forecast_found_by_the_wired_provider(self, httpx_mock):
         httpx_mock.add_response(
             json={
                 "results": [
@@ -348,7 +401,7 @@ class TestWiredCommand:
         assert forecast_request.url.params["forecast_days"] == "2"
 
     def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
-        self, isolated_settings, monkeypatch, httpx_mock
+        self, monkeypatch, httpx_mock
     ):
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 

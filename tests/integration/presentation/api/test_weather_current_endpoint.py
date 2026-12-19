@@ -1,12 +1,16 @@
 """Integration tests for the /weather/current endpoint."""
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
 import pytest
 from fastapi.testclient import TestClient
 
-from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.application import (
+    GetCurrentWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     LocationNotFoundError,
@@ -33,13 +37,16 @@ INVALID_LOCATION_MESSAGE = (
 def weather_service():
     """Stand in for the use case, returning the weather of Atlantis (ZA)."""
     service = create_autospec(GetCurrentWeatherService, instance=True)
-    service.execute.return_value = WeatherData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            temperature=17.6,
+            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
         ),
-        temperature=17.6,
-        timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+        saved=True,
     )
     return service
 
@@ -70,7 +77,20 @@ class TestGetCurrentWeatherEndpoint:
             },
             "temperature": 17.6,
             "timestamp": "2026-11-28T12:00:00Z",
+            "saved_to_history": True,
         }
+
+    def test_returns_200_saying_the_query_was_not_saved_when_saving_failed(
+        self, api_client, weather_service
+    ):
+        weather_service.execute.return_value = QueryOutcome(
+            result=weather_service.execute.return_value.result, saved=False
+        )
+
+        response = api_client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert response.status_code == 200
+        assert response.json()["saved_to_history"] is False
 
     def test_passes_location_and_country_code_to_the_service_unchanged(
         self, api_client, weather_service
@@ -108,8 +128,8 @@ class TestGetCurrentWeatherEndpoint:
         weather_service.execute.assert_awaited_once_with("Pamplona", country_code=None)
 
 
-class TestInvalidLocation:
-    """Rejection of a missing, blank or too long location."""
+class TestLocationLimits:
+    """Accepted and rejected locations, including the shortest and longest allowed."""
 
     def test_rejects_a_missing_location_with_400_invalid_input(
         self, api_client, weather_service
@@ -222,6 +242,34 @@ class TestErrorMapping:
             "error": {"code": code, "message": error_message_for(exc)}
         }
 
+    # Logging of domain errors
+    # - a domain error that becomes INTERNAL_ERROR is logged as ERROR with its
+    #   traceback
+    # - a domain error with any other code stays a WARNING without traceback
+    def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
+        self, api_client, weather_service, caplog
+    ):
+        exc = WeatherProviderInvalidRequestError()
+        weather_service.execute.side_effect = exc
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        client.get("/weather/current", params={"location": "Atlantis"})
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert errors[0].exc_info[1] is exc
+
+    def test_logs_a_domain_error_with_another_code_as_a_warning_without_traceback(
+        self, api_client, weather_service, caplog
+    ):
+        weather_service.execute.side_effect = LocationNotFoundError("Atlantis")
+
+        api_client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
+
     def test_leaves_the_traceback_of_an_unexpected_error_to_the_server(
         self, api_client, weather_service, caplog
     ):
@@ -275,6 +323,7 @@ class TestWiredEndpoint:
             },
             "temperature": 20.3,
             "timestamp": "2026-11-29T16:00:00Z",
+            "saved_to_history": True,
         }
         geocoding_request = httpx_mock.get_requests()[0]
         assert geocoding_request.url.params["countryCode"] == "US"

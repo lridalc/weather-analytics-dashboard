@@ -1,13 +1,14 @@
 """Default configuration constants for Weather Analytics Dashboard."""
 
+from pathlib import Path
 from typing import Literal
 
 # Rate limiting defaults
 DEFAULT_RATE_LIMIT_RPM = 250  # Safety margin for geocoding with free tier (600 RPM)
 
 # Caching defaults
-DEFAULT_CACHE_TTL_WEATHER = 300  # 5 minutes
-DEFAULT_CACHE_TTL_GEOCODING = 604800  # 7 days
+DEFAULT_CACHE_TTL_WEATHER_SECONDS = 5 * 60
+DEFAULT_CACHE_TTL_GEOCODING_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_CACHE_MAX_SIZE = 100
 
 # Resiliency defaults
@@ -24,6 +25,12 @@ MAX_LOCATION_LENGTH = 256
 MIN_FORECAST_DAYS = 1
 MAX_FORECAST_DAYS = 16
 DEFAULT_FORECAST_DAYS = 5
+
+# History
+# Entries kept per resolved place; the oldest query goes first (FIFO by queried_at).
+MAX_HISTORY_ENTRIES_PER_PLACE = 10
+# Relative to the working directory, like the .env file.
+DEFAULT_HISTORY_DATABASE_PATH = Path("data/history.db")
 
 # Observability defaults
 type Environment = Literal["dev", "test", "prod"]

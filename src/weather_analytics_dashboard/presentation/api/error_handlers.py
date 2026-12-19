@@ -7,13 +7,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from weather_analytics_dashboard.domain import (
+    DomainError,
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
@@ -23,7 +24,7 @@ from weather_analytics_dashboard.presentation.errors import (
 logger = logging.getLogger(__name__)
 
 # Keyed by exception, not by error code: EXTERNAL_API_ERROR is 503 when the provider
-# is down and 502 when it answers something we cannot read.
+# is down and 502 when it answers something the app cannot read.
 _HTTP_STATUSES: dict[type[Exception], int] = {
     LocationNotFoundError: status.HTTP_404_NOT_FOUND,
     WeatherProviderRateLimitError: status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -60,10 +61,29 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         """Return the status, code and message of a domain exception."""
-        logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
+        code = error_code_for(exc)
+        if isinstance(exc, HistoryStorageError):
+            # Its root cause, on one line, already says what to fix; the traceback
+            # through the database library is left for DEBUG.
+            cause = exc.root_cause
+            logger.error(
+                "Request failed with %s: %s: %s",
+                type(exc).__name__,
+                type(cause).__name__,
+                cause,
+            )
+            logger.debug("Traceback of the history storage error", exc_info=exc)
+        elif code is ErrorCode.INTERNAL_ERROR:
+            # The user only gets the generic message: the traceback, with the
+            # chained cause, is what is left to find out what failed.
+            logger.error(
+                "Request failed with %s: %s", type(exc).__name__, exc, exc_info=exc
+            )
+        else:
+            logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
         return _error_response(
             _HTTP_STATUSES.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR),
-            error_code_for(exc),
+            code,
             error_message_for(exc),
         )
 

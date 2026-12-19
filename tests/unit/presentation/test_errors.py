@@ -3,6 +3,8 @@
 import pytest
 
 from weather_analytics_dashboard.domain import (
+    DomainError,
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderError,
     WeatherProviderInvalidRequestError,
@@ -10,7 +12,6 @@ from weather_analytics_dashboard.domain import (
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ERROR_CODES,
     ErrorCode,
@@ -30,6 +31,7 @@ class TestErrorCodeFor:
             (WeatherProviderUnavailableError(), ErrorCode.EXTERNAL_API_ERROR),
             (WeatherProviderInvalidResponseError(), ErrorCode.EXTERNAL_API_ERROR),
             (WeatherProviderInvalidRequestError(), ErrorCode.INTERNAL_ERROR),
+            (HistoryStorageError(), ErrorCode.INTERNAL_ERROR),
         ],
         ids=lambda value: (
             value if isinstance(value, ErrorCode) else type(value).__name__
@@ -97,6 +99,12 @@ class TestErrorMessageFor:
                 "An unexpected error occurred.",
             ),
             (
+                HistoryStorageError(
+                    "sqlite3.OperationalError: /var/lib/wad/history.db"
+                ),
+                "An unexpected error occurred.",
+            ),
+            (
                 ValueError("/home/app/settings.py line 3"),
                 "An unexpected error occurred.",
             ),
@@ -106,6 +114,7 @@ class TestErrorMessageFor:
             "unavailable",
             "invalid_response",
             "invalid_request",
+            "history_storage",
             "other",
         ],
     )

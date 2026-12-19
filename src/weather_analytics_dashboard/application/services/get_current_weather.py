@@ -1,10 +1,17 @@
 """Get current weather use case."""
 
 import logging
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from datetime import datetime
 
-if TYPE_CHECKING:
-    from weather_analytics_dashboard.domain import WeatherData, WeatherProviderPort
+from weather_analytics_dashboard.application.query_outcome import QueryOutcome
+from weather_analytics_dashboard.domain import (
+    HistoryEntry,
+    HistoryRepositoryPort,
+    HistoryStorageError,
+    WeatherData,
+    WeatherProviderPort,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -17,18 +24,27 @@ class GetCurrentWeatherService:
     without containing business logic itself.
     """
 
-    def __init__(self, weather_provider: "WeatherProviderPort") -> None:
-        """Initialize the service with a weather provider.
+    def __init__(
+        self,
+        weather_provider: WeatherProviderPort,
+        history_repository: HistoryRepositoryPort,
+        clock: Callable[[], datetime],
+    ) -> None:
+        """Initialize the service with its ports and a clock.
 
         Args:
             weather_provider: Port implementation for weather data retrieval.
+            history_repository: Port implementation that keeps the query history.
+            clock: Returns the current time, aware and in UTC.
         """
         self._weather_provider = weather_provider
+        self._history_repository = history_repository
+        self._clock = clock
 
     async def execute(
         self, location: str, country_code: str | None = None
-    ) -> "WeatherData":
-        """Execute the use case to get current weather.
+    ) -> QueryOutcome[WeatherData]:
+        """Execute the use case to get current weather and save the query.
 
         Args:
             location: City or location name (e.g., "Madrid").
@@ -36,7 +52,8 @@ class GetCurrentWeatherService:
                 country (e.g., "ES"), or None to search everywhere.
 
         Returns:
-            WeatherData: Current weather data for the location.
+            The current weather for the location, and whether the query was saved
+            to the history. A failure to save is logged and never fails the query.
 
         Raises:
             WeatherProviderUnavailableError: If the provider is temporarily unavailable.
@@ -45,19 +62,19 @@ class GetCurrentWeatherService:
             WeatherProviderInvalidResponseError: If the response cannot be understood.
             LocationNotFoundError: If the location cannot be resolved.
         """
-
         logger.info(
             "Getting current weather for location: %s (country_code=%s)",
             location,
             country_code,
         )
 
-        # Delegate to the provider - no business logic here
+        # Taken before the call: the history records when the user asked.
+        queried_at = self._clock()
         weather_data = await self._weather_provider.get_current_weather(
             location, country_code=country_code
         )
 
-        # The resolved place shows which match an ambiguous name got (ADR-027)
+        # The resolved place shows which match an ambiguous name got (ADR-027).
         resolved = weather_data.resolved_location
         logger.info(
             "Successfully retrieved current weather for %s: %s, %.1f °C",
@@ -70,4 +87,21 @@ class GetCurrentWeatherService:
             weather_data.temperature,
         )
 
-        return weather_data
+        try:
+            await self._history_repository.save(
+                HistoryEntry(queried_at=queried_at, result=weather_data)
+            )
+        except HistoryStorageError as exc:
+            # One line with the root cause, no traceback: in the CLI the logs share
+            # the terminal with a command that succeeded, and the root cause
+            # already says what to fix.
+            cause = exc.root_cause
+            logger.warning(
+                "Could not save the query for %s to the history: %s: %s",
+                location,
+                type(cause).__name__,
+                cause,
+            )
+            return QueryOutcome(result=weather_data, saved=False)
+
+        return QueryOutcome(result=weather_data, saved=True)

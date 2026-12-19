@@ -1,4 +1,4 @@
-"""Fast API application factory."""
+"""FastAPI application factory."""
 
 import logging
 from collections.abc import AsyncIterator
@@ -54,17 +54,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """
         logger.info("🚀 Starting Weather Analytics Dashboard...")
 
-        # 1. Build dependency container
         container: Container = bootstrap(settings)
 
-        # 2. Attach to app state
         app_.state.container = container
 
         logger.info("✅ Application startup complete")
 
         yield
 
-        # 3. Cleanup phase
         logger.info("🛑 Shutting down Weather Analytics Dashboard...")
         await container.aclose()
 
@@ -73,8 +70,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = _WeatherApp(
         title="Weather Analytics Dashboard",
         description=(
-            "Current weather and daily forecast by location, with the place "
-            "actually found, from Open-Meteo data."
+            "Current weather, daily forecast and query history by location, with "
+            "the place actually found, from Open-Meteo data."
         ),
         # Read from the installed package, so it always matches pyproject.toml.
         version=version("weather-analytics-dashboard"),
@@ -83,12 +80,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_error_handlers(app)
 
-    # Register routes
     app.include_router(health.router)
     app.include_router(weather.router)
 
     @app.get("/")
-    async def root() -> dict:
+    async def root() -> dict[str, str]:
         """Root endpoint."""
         return {"service": "Weather Analytics Dashboard API"}
 

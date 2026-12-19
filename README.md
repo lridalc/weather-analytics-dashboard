@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.3.0 released: current weather and daily forecast through the API (`/weather/current`, `/weather/forecast`) and the CLI (`weather now`, `weather forecast`). Next: history persistence (v0.4.0).
+> 🚧 **PROJECT STATUS:** v0.4.0 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`). Next: retry and resilience (v0.5.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -72,7 +72,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | 0.1.0   | Foundation (`/health`)                   | ✅     |
 | 0.2.0   | Current Weather API (`/weather/current`) | ✅     |
 | 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
-| 0.4.0   | History Persistence (`/weather/history`) | -      |
+| 0.4.0   | History Persistence (`/weather/history`) | ✅     |
 | 0.5.0   | Retry & Resilience                       | -      |
 | 0.6.0   | Caching Layer                            | -      |
 | 0.7.0   | Web Dashboard                            | -      |
@@ -126,13 +126,13 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### History System (Vertical Slice #3)
 
-- [ ] History domain contracts (port + models)
-- [ ] SQLite repository with aiosqlite
-- [ ] FIFO eviction (max 10 entries per location)
-- [ ] History retrieval service
-- [ ] Automatic query persistence on current
-- [ ] `/weather/history` endpoint with error mapping
-- [ ] CLI: `weather history <location>`
+- [x] History domain contracts (port + models)
+- [x] SQLite repository with aiosqlite
+- [x] FIFO eviction (max 10 entries per place found)
+- [x] History retrieval service
+- [x] Automatic query persistence (current weather and forecast)
+- [x] `/weather/history` endpoint with error mapping
+- [x] CLI: `weather history <location>`
 
 ---
 
@@ -189,12 +189,12 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 ### 🌍 REST API
 
-| Endpoint            | Description         |
-| ------------------- | ------------------- |
-| `/weather/current`  | Current temperature |
-| `/weather/forecast` | Multi-day forecast  |
-| `/weather/history`  | Last 10 queries     |
-| `/health`           | Service health      |
+| Endpoint            | Description                     |
+| ------------------- | ------------------------------- |
+| `/weather/current`  | Current temperature             |
+| `/weather/forecast` | Multi-day forecast              |
+| `/weather/history`  | Last 10 queries per place found |
+| `/health`           | Service health                  |
 
 ✔ Automatic OpenAPI docs at `/docs`
 
@@ -211,7 +211,7 @@ weather history Tokyo
 
 Same business logic as API → different interface: the same input rules, the same error codes and the same messages.
 
-`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default):
+`weather now` prints the place found, the temperature and the time (UTC) on stdout. `weather forecast` prints the place found and a table with the minimum, maximum and mean temperature of each day, starting today in the location's local time; `--days` takes 1 to 16 (5 by default). If the provider has no data yet for the last days, the table shows fewer days and a note on stderr says so. For example:
 
 ```text
 $ weather forecast Pamplona --country-code ES --days 2
@@ -219,6 +219,18 @@ Pamplona, Navarre, ES
 Date           Min    Max    Avg (°C)
 2026-12-06     3.2   12.6    7.7
 2026-12-07     1.1   12.2    5.6
+```
+
+Every query that succeeds is saved to the history. If it cannot be saved, the command still prints the weather and exits with 0, and a note on stderr says so (`Note: this query could not be saved to the history.`).
+
+`weather history` prints the saved queries of the places the text leads to, grouped by place found, as the API does: the place asked about most recently first, and its queries most recent first, one line each with when it was made (UTC), its type and a summary of its result. With no saved queries it says so and exits with 0. For example:
+
+```text
+$ weather history pamplona
+Pamplona, Navarre, ES
+Queried at (UTC)  Type      Result
+2026-12-19 18:02  current   7.4 °C at 2026-12-19 18:00 UTC
+2026-12-19 17:55  forecast  5 days, 2026-12-19 to 2026-12-23
 ```
 
 Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING` for a quiet terminal. An error prints a message on stderr and exits with its code (also listed by each command's `--help`):
@@ -278,7 +290,9 @@ From a user perspective, both contribute to performance optimization.
 ### 📜 Query History
 
 - SQLite persistence
-- Last 10 queries per location
+- Every successful query saved automatically, current weather and forecasts
+- A history that cannot be written never fails the query: the response says it was not saved
+- Last 10 queries per place found
 - FIFO eviction
 - Survives restarts
 
@@ -359,9 +373,11 @@ The current structure is the foundational layer. The system will evolve incremen
 │
 ├── src/weather_analytics_dashboard/
 │   ├── application/                       # Use cases (business workflows)
-│   │   └── services/
-│   │       ├── get_current_weather.py
-│   │       └── get_forecast_weather.py
+│   │   ├── services/
+│   │   │   ├── get_current_weather.py
+│   │   │   ├── get_forecast_weather.py
+│   │   │   └── get_query_history.py
+│   │   └── query_outcome.py               # Result of a query and whether it was saved
 │   ├── config/                            # Configuration, settings, constants, and exceptions
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -374,6 +390,10 @@ The current structure is the foundational layer. The system will evolve incremen
 │   ├── infrastructure/                    # External systems (DB, APIs, cache)
 │   │   ├── geocoding/
 │   │   │   └── geocoding_service.py       # Shared geocoding with in-memory cache
+│   │   ├── history/                       # Query history in SQLite (SQLAlchemy + aiosqlite)
+│   │   │   ├── records.py
+│   │   │   ├── serialization.py
+│   │   │   └── sqlite_history_repository.py
 │   │   └── weather_providers/
 │   │       └── open_meteo_adapter.py
 │   ├── presentation/                      # Interfaces (API + CLI)
@@ -387,15 +407,18 @@ The current structure is the foundational layer. The system will evolve incremen
 │   │   │   └── schemas/
 │   │   │       ├── errors.py
 │   │   │       ├── health.py
+│   │   │       ├── history.py
 │   │   │       └── weather.py
 │   │   ├── cli/
 │   │   │   └── main.py
 │   │   ├── errors.py                      # Error codes shared by every interface
+│   │   ├── history.py                     # History grouping shared by every interface
 │   │   └── validation.py                  # Input rules shared by every interface
 │   ├── bootstrap.py                       # Dependency injection and app initialization
 │   └── main.py                            # Application entry point
 │
 ├── tests/
+│   ├── contracts/                         # Port contracts, run against every implementation
 │   ├── integration/                       # Integration tests (API, DB)
 │   │   ├── bootstrap/
 │   │   ├── config/
@@ -407,6 +430,7 @@ The current structure is the foundational layer. The system will evolve incremen
 │   ├── unit/                              # Unit tests (services, config, shared rules)
 │   │   ├── application/
 │   │   ├── config/
+│   │   ├── domain/
 │   │   └── presentation/
 │   └── conftest.py                        # Pytest fixtures and configuration
 │
@@ -441,9 +465,12 @@ GET /weather/current?location=London&country_code=GB
     "country_code": "GB"
   },
   "temperature": 18.5,
-  "timestamp": "2026-04-08T12:00:00Z"
+  "timestamp": "2026-04-08T12:00:00Z",
+  "saved_to_history": true
 }
 ```
+
+`saved_to_history` is always present: `false` means the history could not be written, and the weather is returned all the same.
 
 ---
 
@@ -476,7 +503,8 @@ GET /weather/forecast?location=London&country_code=GB&days=2
       "max_temperature": 18.2,
       "avg_temperature": 14.9
     }
-  ]
+  ],
+  "saved_to_history": true
 }
 ```
 
@@ -488,13 +516,40 @@ GET /weather/forecast?location=London&country_code=GB&days=2
 GET /weather/history?location=London
 ```
 
+Returns every saved query of the places the text leads to, by a text they were asked with or by their name, ignoring case: once `lond` has found London, `location=lond` also brings what was asked as `London`. The queries come grouped by place found: the place asked about most recently comes first, with its last 10 queries, most recent first. `query_type` says whether an entry is a `current` or a `forecast` query, and so which fields it has; `queried_at` is when the query was made and `timestamp` when the provider collected the data. With no history, `places` is empty. `country_code` keeps only the places of that country. The endpoint never calls the weather provider, so its only errors are `INVALID_INPUT` (400) and `INTERNAL_ERROR` (500).
+
 ```json
 {
   "location": "London",
-  "history": [
+  "places": [
     {
-      "timestamp": "2026-04-08T12:00:00Z",
-      "temperature": 18.5
+      "resolved_location": {
+        "name": "London",
+        "region": "England",
+        "country_code": "GB"
+      },
+      "entries": [
+        {
+          "query_type": "forecast",
+          "queried_at": "2026-04-08T12:05:00Z",
+          "location": "London",
+          "daily_forecasts": [
+            {
+              "date": "2026-04-08",
+              "min_temperature": 12.1,
+              "max_temperature": 19.3,
+              "avg_temperature": 15.7
+            }
+          ]
+        },
+        {
+          "query_type": "current",
+          "queried_at": "2026-04-08T12:00:00Z",
+          "location": "london",
+          "temperature": 18.5,
+          "timestamp": "2026-04-08T12:00:00Z"
+        }
+      ]
     }
   ]
 }
@@ -531,17 +586,18 @@ make test
 
 ## ⚙️ Configuration
 
-| Variable                     | Required | Default |
-| ---------------------------- | :------: | ------- |
-| `RATE_LIMIT_RPM`             | ❌       | 250     |
-| `CACHE_TTL_WEATHER`          | ❌       | 300     |
-| `CACHE_TTL_GEOCODING`        | ❌       | 604800  |
-| `CACHE_MAX_SIZE`             | ❌       | 100     |
-| `REQUEST_TIMEOUT_SECONDS`    | ❌       | 10      |
-| `RETRY_MAX_ATTEMPTS`         | ❌       | 3       |
-| `RETRY_INITIAL_WAIT_SECONDS` | ❌       | 1       |
-| `ENVIRONMENT`                | ❌       | dev     |
-| `LOG_LEVEL`                  | ❌       | INFO    |
+| Variable                      | Required | Default         |
+| ----------------------------- | :------: | --------------- |
+| `RATE_LIMIT_RPM`              | ❌       | 250             |
+| `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300             |
+| `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
+| `CACHE_MAX_SIZE`              | ❌       | 100             |
+| `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10              |
+| `RETRY_MAX_ATTEMPTS`          | ❌       | 3               |
+| `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1               |
+| `HISTORY_DATABASE_PATH`       | ❌       | data/history.db |
+| `ENVIRONMENT`                 | ❌       | dev             |
+| `LOG_LEVEL`                   | ❌       | INFO            |
 
 ---
 

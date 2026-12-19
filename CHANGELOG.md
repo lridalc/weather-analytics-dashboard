@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-19
+
+### Added
+- **Query history**: every successful current weather or forecast query is saved to a local SQLite file (`HISTORY_DATABASE_PATH`, `data/history.db` by default) through SQLAlchemy and aiosqlite. It keeps the last 10 queries of each place found, survives restarts, and is searched by any text a place was asked with or by its name, ignoring case (ADR-031, ADR-032).
+- **`GET /weather/history` API endpoint**: the saved queries of every place a `location` leads to, with the optional `country_code` filter, grouped by place found, the place asked about most recently first. Each query says its `query_type` (`current` or `forecast`), when it was made and its result. It never calls the weather provider.
+- **`weather history <location>` CLI command**, with `--country-code`: one line per saved query (when it was made, its type and a summary of its result), grouped by place found.
+- `saved_to_history` in the `/weather/current` and `/weather/forecast` responses. A query that cannot be saved still succeeds: the API says `false`, the CLI adds a note on stderr, and the log gets one warning line with the cause (ADR-033).
+- A history that cannot be read ends in `INTERNAL_ERROR` (HTTP 500, exit code 1), logged as one error line with its root cause; its traceback is logged only at DEBUG.
+
+### Changed
+- `weather forecast` notes on stderr when it shows fewer days than requested, and the logs say how many days the provider had no data for (ADR-030).
+- **Breaking (configuration):** `CACHE_TTL_WEATHER` is now `CACHE_TTL_WEATHER_SECONDS`, and `CACHE_TTL_GEOCODING` is now `CACHE_TTL_GEOCODING_SECONDS`, naming their unit like the other time settings. The old names are ignored. Update your `.env` from `.env.example`.
+- `/docs` describes the service as current weather, daily forecast and query history.
+
+### Fixed
+- `/docs` shows each error status with its own example code and message; before, every status showed `INVALID_INPUT` with the location-not-found message.
+- A domain error that ends in `INTERNAL_ERROR` (HTTP 500, exit code 1) is logged as an error with its traceback and chained cause; before, it was a warning with only its message. The user still gets the generic message.
+- The country code and the number of days accept surrounding spaces in the API and the CLI, as the location already did.
+
 ## [v0.3.0] - 2026-12-06
 
 ### Added

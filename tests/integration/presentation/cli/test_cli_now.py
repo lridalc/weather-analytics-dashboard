@@ -1,12 +1,16 @@
 """Integration tests for the 'weather now' CLI command."""
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import create_autospec
 
 import pytest
 from click.testing import CliRunner
 
-from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.application import (
+    GetCurrentWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.bootstrap import Container
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
@@ -33,13 +37,16 @@ INVALID_LOCATION_MESSAGE = (
 def weather_service():
     """Stand in for the use case, returning the weather of Atlantis (ZA)."""
     service = create_autospec(GetCurrentWeatherService, instance=True)
-    service.execute.return_value = WeatherData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            temperature=17.6,
+            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
         ),
-        temperature=17.6,
-        timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+        saved=True,
     )
     return service
 
@@ -78,16 +85,34 @@ class TestWeatherNowCommand:
         )
         assert result.stderr == ""
 
+    def test_prints_a_note_on_stderr_and_exits_with_0_when_the_query_was_not_saved(
+        self, run_cli, weather_service
+    ):
+        weather_service.execute.return_value = QueryOutcome(
+            result=weather_service.execute.return_value.result, saved=False
+        )
+
+        result = run_cli(["now", "Atlantis"])
+
+        assert result.exit_code == 0
+        assert result.stdout.startswith("Atlantis, Western Cape, ZA\n")
+        assert result.stderr == (
+            "Note: this query could not be saved to the history.\n"
+        )
+
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, weather_service
     ):
-        weather_service.execute.return_value = WeatherData(
-            location="Atlantis",
-            resolved_location=ResolvedLocation(
-                name="Atlantis", region=None, country_code=None
+        weather_service.execute.return_value = QueryOutcome(
+            result=WeatherData(
+                location="Atlantis",
+                resolved_location=ResolvedLocation(
+                    name="Atlantis", region=None, country_code=None
+                ),
+                temperature=17.6,
+                timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
             ),
-            temperature=17.6,
-            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+            saved=True,
         )
 
         result = run_cli(["now", "Atlantis"])
@@ -118,8 +143,8 @@ class TestWeatherNowCommand:
         weather_service.execute.assert_awaited_once_with("Atlantis", country_code=None)
 
 
-class TestInvalidLocation:
-    """Rejection of a missing, blank or too long location."""
+class TestLocationLimits:
+    """Accepted and rejected locations, including the shortest and longest allowed."""
 
     def test_rejects_a_missing_location_and_exits_with_2(
         self, run_cli, weather_service
@@ -225,6 +250,33 @@ class TestErrorMapping:
         assert result.stderr == f"Error: {error_message_for(exc)}\n"
         assert result.stdout == ""
 
+    # Logging of domain errors
+    # - a domain error that becomes INTERNAL_ERROR is logged as ERROR with its
+    #   traceback
+    # - a domain error with any other code stays a WARNING without traceback
+    def test_logs_a_domain_error_that_becomes_internal_error_with_its_traceback(
+        self, run_cli, weather_service, caplog
+    ):
+        exc = WeatherProviderInvalidRequestError()
+        weather_service.execute.side_effect = exc
+
+        run_cli(["now", "Atlantis"])
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert errors[0].exc_info[1] is exc
+
+    def test_logs_a_domain_error_with_another_code_as_a_warning_without_traceback(
+        self, run_cli, weather_service, caplog
+    ):
+        weather_service.execute.side_effect = LocationNotFoundError("Atlantis")
+
+        run_cli(["now", "Atlantis"])
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
+
 
 class TestContainerClosing:
     """The container's resources are released after every command."""
@@ -272,9 +324,7 @@ class TestHelp:
 class TestWiredCommand:
     """Command through the real container, with only the network mocked."""
 
-    def test_prints_the_weather_found_by_the_wired_provider(
-        self, isolated_settings, httpx_mock
-    ):
+    def test_prints_the_weather_found_by_the_wired_provider(self, httpx_mock):
         httpx_mock.add_response(
             json={
                 "results": [
@@ -305,7 +355,7 @@ class TestWiredCommand:
         assert geocoding_request.url.params["countryCode"] == "US"
 
     def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
-        self, isolated_settings, monkeypatch, httpx_mock
+        self, monkeypatch, httpx_mock
     ):
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 

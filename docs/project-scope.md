@@ -26,7 +26,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | `/health`           | GET    | Health check                                | None                                                                  |
 | `/weather/current`  | GET    | Retrieve current temperature for a location | `location` (required), `country_code` (optional)                      |
 | `/weather/forecast` | GET    | Forecast data                               | `location` (required), `country_code` (optional), `days` (default: 5) |
-| `/weather/history`  | GET    | Last 10 queries for a location              | `location` (required), `country_code` (optional)                      |
+| `/weather/history`  | GET    | Last 10 queries of each place found         | `location` (required), `country_code` (optional)                      |
 
 **Location Input:**
 
@@ -38,7 +38,8 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 
 - Current: temperature in Celsius, plus the name, region and country code of the resolved location
 - Forecast: min, max, avg per day, plus the resolved location, as in Current
-- History: timestamps + past results
+- Current and Forecast: whether the query was saved to the history
+- History: past queries grouped by place found, with when each was made and its result
 - Consistent JSON responses
 
 ### Command Line Interface
@@ -47,7 +48,7 @@ The Weather Analytics Dashboard is a portfolio project demonstrating proficiency
 | ----------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
 | `weather now <location>`      | Display current weather for specified location | Location (positional), `--country-code` option        |
 | `weather forecast <location>` | Display forecast for specified location        | `--country-code` option, `--days` option (default: 5) |
-| `weather history <location>`  | Display local query history for location       | Location (positional), `--country-code` option        |
+| `weather history <location>`  | Display local query history per place found    | Location (positional), `--country-code` option        |
 
 ### Web Dashboard
 
@@ -57,7 +58,7 @@ Served by the same application as the API, at the root URL (`/`).
 | --------- | ----------------------------------------------- | ----------------------------------------------- |
 | Dashboard | Location search and current temperature         | Location, country (optional)                    |
 | Forecast  | Chart with min, max and avg temperature per day | Location, country (optional), days (default: 5) |
-| History   | Table with the last 10 queries for the location | Location, country (optional)                    |
+| History   | Table of the last 10 queries per place found    | Location, country (optional)                    |
 
 - Errors are shown as human-readable messages, using the same error codes as the API
 
@@ -80,8 +81,10 @@ Served by the same application as the API, at the root URL (`/`).
 ### Query History Storage
 
 - Store each successful weather query locally
-- Record includes: location, timestamp, temperature data, request type
-- Maximum 10 most recent entries per location (FIFO eviction)
+- A failure to save never fails the query: the weather is returned, marked as not saved
+- Record includes: when the query was made and its result: the location as requested, the place found and the current weather or the forecast
+- Maximum 10 most recent entries per place found (FIFO eviction)
+- A search matches the text with the location as requested or the name of the place found, and returns every entry of the places that match
 - History persists across application restarts
 
 ### Containerization
@@ -141,17 +144,18 @@ Served by the same application as the API, at the root URL (`/`).
 
 ## Configuration
 
-| Variable                     | Description               | Default |
-| ---------------------------- | ------------------------- | ------- |
-| `RATE_LIMIT_RPM`             | Max requests per minute   | 250     |
-| `CACHE_TTL_WEATHER`          | Weather TTL (seconds)     | 300     |
-| `CACHE_TTL_GEOCODING`        | Geocoding TTL (seconds)   | 604800  |
-| `CACHE_MAX_SIZE`             | Max cache entries         | 100     |
-| `REQUEST_TIMEOUT_SECONDS`    | Request timeout seconds   | 10      |
-| `RETRY_MAX_ATTEMPTS`         | Max retry attempts        | 3       |
-| `RETRY_INITIAL_WAIT_SECONDS` | Initial backoff (seconds) | 1       |
-| `ENVIRONMENT`                | Environment               | dev     |
-| `LOG_LEVEL`                  | Logging verbosity         | INFO    |
+| Variable                      | Description               | Default         |
+| ----------------------------- | ------------------------- | --------------- |
+| `RATE_LIMIT_RPM`              | Max requests per minute   | 250             |
+| `CACHE_TTL_WEATHER_SECONDS`   | Weather TTL (seconds)     | 300             |
+| `CACHE_TTL_GEOCODING_SECONDS` | Geocoding TTL (seconds)   | 604800          |
+| `CACHE_MAX_SIZE`              | Max cache entries         | 100             |
+| `REQUEST_TIMEOUT_SECONDS`     | Request timeout seconds   | 10              |
+| `RETRY_MAX_ATTEMPTS`          | Max retry attempts        | 3               |
+| `RETRY_INITIAL_WAIT_SECONDS`  | Initial backoff (seconds) | 1               |
+| `HISTORY_DATABASE_PATH`       | Query history SQLite file | data/history.db |
+| `ENVIRONMENT`                 | Environment               | dev             |
+| `LOG_LEVEL`                   | Logging verbosity         | INFO            |
 
 ---
 

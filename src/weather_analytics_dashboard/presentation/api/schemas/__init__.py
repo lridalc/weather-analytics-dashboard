@@ -2,6 +2,13 @@
 
 from .errors import ErrorDetail, ErrorResponse
 from .health import HealthResponse
+from .history import (
+    CurrentHistoryEntryResponse,
+    ForecastHistoryEntryResponse,
+    HistoryEntryResponse,
+    PlaceHistoryResponse,
+    QueryHistoryResponse,
+)
 from .weather import (
     CurrentWeatherResponse,
     DailyForecastResponse,
@@ -10,11 +17,16 @@ from .weather import (
 )
 
 __all__ = [
+    "CurrentHistoryEntryResponse",
     "CurrentWeatherResponse",
     "DailyForecastResponse",
     "ErrorDetail",
     "ErrorResponse",
+    "ForecastHistoryEntryResponse",
     "ForecastWeatherResponse",
     "HealthResponse",
+    "HistoryEntryResponse",
+    "PlaceHistoryResponse",
+    "QueryHistoryResponse",
     "ResolvedLocationResponse",
 ]

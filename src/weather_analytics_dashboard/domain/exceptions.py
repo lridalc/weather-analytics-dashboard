@@ -7,16 +7,13 @@ class DomainError(Exception):
     This allows catching any domain-specific error with a single except clause.
     """
 
-    pass
-
 
 class WeatherProviderError(DomainError):
     """Base class for weather provider related errors.
 
     Infrastructure adapters should raise specific subclasses for this exception when
-    internal API calls fail."""
-
-    pass
+    internal API calls fail.
+    """
 
 
 class WeatherProviderUnavailableError(WeatherProviderError):
@@ -27,6 +24,11 @@ class WeatherProviderUnavailableError(WeatherProviderError):
     """
 
     def __init__(self, details: str = "Service temporarily unavailable") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -34,17 +36,27 @@ class WeatherProviderRateLimitError(WeatherProviderError):
     """Raised when the weather provider rate limit has been exceeded."""
 
     def __init__(self, details: str = "Rate limit exceeded") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
 class WeatherProviderInvalidRequestError(WeatherProviderError):
     """Raised when the request to the weather provider is malformed.
 
-    This includes 4xx errors other than location not found (e.g., invalid API key,
+    This includes 4xx errors other than location not found (e.g., unsupported or
     missing parameters). Unlike provider unavailable, retrying will not help.
     """
 
     def __init__(self, details: str = "Invalid request") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -56,6 +68,11 @@ class WeatherProviderInvalidResponseError(WeatherProviderError):
     """
 
     def __init__(self, details: str = "Invalid provider response") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
         super().__init__(details)
 
 
@@ -63,8 +80,43 @@ class LocationNotFoundError(WeatherProviderError):
     """Raised when a location was not found.
 
     This is a domain exception. Infrastructure adapters should catch provider-specific
-    errors and convert them to this domain exception."""
+    errors and convert them to this domain exception.
+    """
 
     def __init__(self, location: str) -> None:
+        """Initialize the error.
+
+        Args:
+            location: The location as requested, kept for the user message.
+        """
         self.location = location
         super().__init__(f"Location not found: {location}")
+
+
+class HistoryStorageError(DomainError):
+    """Raised when the history cannot be saved or read.
+
+    Infrastructure adapters should wrap the errors of their storage in this one.
+    It is not a provider error: no weather provider is involved, and retrying the
+    provider would not help.
+    """
+
+    def __init__(self, details: str = "History storage failed") -> None:
+        """Initialize the error.
+
+        Args:
+            details: What failed, for the logs; never shown to the user.
+        """
+        super().__init__(details)
+
+    @property
+    def root_cause(self) -> BaseException:
+        """The error at the bottom of the chain, or this one if nothing caused it.
+
+        It is the storage's own error (for example, a file that cannot be opened),
+        which says what to fix in one line.
+        """
+        cause: BaseException = self
+        while cause.__cause__ is not None:
+            cause = cause.__cause__
+        return cause

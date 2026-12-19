@@ -8,9 +8,10 @@ from pydantic import ValidationError
 from weather_analytics_dashboard.config import Settings
 from weather_analytics_dashboard.config.constants import (
     DEFAULT_CACHE_MAX_SIZE,
-    DEFAULT_CACHE_TTL_GEOCODING,
-    DEFAULT_CACHE_TTL_WEATHER,
+    DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
+    DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
+    DEFAULT_HISTORY_DATABASE_PATH,
     DEFAULT_LOG_LEVEL,
     DEFAULT_RATE_LIMIT_RPM,
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -25,55 +26,61 @@ class TestOverrides:
     def test_all_settings_can_be_overridden(self, monkeypatch):
         """All settings should be configurable via environment variables."""
         monkeypatch.setenv("RATE_LIMIT_RPM", "30")
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "60")
-        monkeypatch.setenv("CACHE_TTL_GEOCODING", "86400")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "60")
+        monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "86400")
         monkeypatch.setenv("CACHE_MAX_SIZE", "50")
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "15")
         monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "5")
         monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", "2")
         monkeypatch.setenv("ENVIRONMENT", "prod")
         monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+        monkeypatch.setenv("HISTORY_DATABASE_PATH", "/var/lib/wad/history.db")
 
         settings = Settings()
 
         assert settings.rate_limit_rpm == 30
-        assert settings.cache_ttl_weather == 60
-        assert settings.cache_ttl_geocoding == 86400
+        assert settings.cache_ttl_weather_seconds == 60
+        assert settings.cache_ttl_geocoding_seconds == 86400
         assert settings.cache_max_size == 50
         assert settings.request_timeout_seconds == 15
         assert settings.retry_max_attempts == 5
         assert settings.retry_initial_wait_seconds == 2
         assert settings.environment == "prod"
         assert settings.log_level == "DEBUG"
+        assert settings.history_database_path == Path("/var/lib/wad/history.db")
 
     def test_kwargs_override_environment_variables(self, monkeypatch):
         """Direct kwargs should take precedence over environment variables."""
         monkeypatch.setenv("RATE_LIMIT_RPM", "300")
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "100")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "100")
         monkeypatch.setenv("ENVIRONMENT", "prod")
 
         settings = Settings(
             rate_limit_rpm=350,
-            cache_ttl_weather=999,
+            cache_ttl_weather_seconds=999,
             environment="test",
         )
 
         assert settings.rate_limit_rpm == 350
-        assert settings.cache_ttl_weather == 999
+        assert settings.cache_ttl_weather_seconds == 999
         assert settings.environment == "test"
-        assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
+        assert (
+            settings.cache_ttl_geocoding_seconds == DEFAULT_CACHE_TTL_GEOCODING_SECONDS
+        )
 
     @pytest.mark.no_test_environment
     def test_settings_can_be_created_with_kwargs_without_env(self):
         """Settings should be instantiable via kwargs (bypassing environment)."""
         settings = Settings(
-            cache_ttl_weather=999,
+            cache_ttl_weather_seconds=999,
             environment="test",
         )
 
-        assert settings.cache_ttl_weather == 999
+        assert settings.cache_ttl_weather_seconds == 999
         assert settings.environment == "test"
-        assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
+        assert (
+            settings.cache_ttl_geocoding_seconds == DEFAULT_CACHE_TTL_GEOCODING_SECONDS
+        )
 
 
 class TestDefaults:
@@ -87,14 +94,17 @@ class TestDefaults:
         settings = isolated_settings()
 
         assert settings.rate_limit_rpm == DEFAULT_RATE_LIMIT_RPM
-        assert settings.cache_ttl_weather == DEFAULT_CACHE_TTL_WEATHER
-        assert settings.cache_ttl_geocoding == DEFAULT_CACHE_TTL_GEOCODING
+        assert settings.cache_ttl_weather_seconds == DEFAULT_CACHE_TTL_WEATHER_SECONDS
+        assert (
+            settings.cache_ttl_geocoding_seconds == DEFAULT_CACHE_TTL_GEOCODING_SECONDS
+        )
         assert settings.cache_max_size == DEFAULT_CACHE_MAX_SIZE
         assert settings.request_timeout_seconds == DEFAULT_REQUEST_TIMEOUT_SECONDS
         assert settings.retry_max_attempts == DEFAULT_RETRY_MAX_ATTEMPTS
         assert settings.retry_initial_wait_seconds == DEFAULT_RETRY_INITIAL_WAIT_SECONDS
         assert settings.environment == DEFAULT_ENVIRONMENT
         assert settings.log_level == DEFAULT_LOG_LEVEL
+        assert settings.history_database_path == DEFAULT_HISTORY_DATABASE_PATH
 
 
 class TestNumericTypes:
@@ -103,8 +113,8 @@ class TestNumericTypes:
     def test_string_numeric_values_are_coerced_to_int(self, monkeypatch):
         """Pydantic should coerce string numbers to int."""
         monkeypatch.setenv("RATE_LIMIT_RPM", "70")
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "500")
-        monkeypatch.setenv("CACHE_TTL_GEOCODING", "63542")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "500")
+        monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "63542")
         monkeypatch.setenv("CACHE_MAX_SIZE", "200")
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "15")
         monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "10")
@@ -113,15 +123,15 @@ class TestNumericTypes:
         settings = Settings()
 
         assert isinstance(settings.rate_limit_rpm, int)
-        assert isinstance(settings.cache_ttl_weather, int)
-        assert isinstance(settings.cache_ttl_geocoding, int)
+        assert isinstance(settings.cache_ttl_weather_seconds, int)
+        assert isinstance(settings.cache_ttl_geocoding_seconds, int)
         assert isinstance(settings.cache_max_size, int)
         assert isinstance(settings.request_timeout_seconds, int)
         assert isinstance(settings.retry_max_attempts, int)
         assert isinstance(settings.retry_initial_wait_seconds, int)
         assert settings.rate_limit_rpm == 70
-        assert settings.cache_ttl_weather == 500
-        assert settings.cache_ttl_geocoding == 63542
+        assert settings.cache_ttl_weather_seconds == 500
+        assert settings.cache_ttl_geocoding_seconds == 63542
         assert settings.cache_max_size == 200
         assert settings.request_timeout_seconds == 15
         assert settings.retry_max_attempts == 10
@@ -131,8 +141,8 @@ class TestNumericTypes:
         ("field_name", "invalid_value"),
         [
             ("RATE_LIMIT_RPM", "1,5"),
-            ("CACHE_TTL_WEATHER", "not-a-number"),
-            ("CACHE_TTL_GEOCODING", "abc"),
+            ("CACHE_TTL_WEATHER_SECONDS", "not-a-number"),
+            ("CACHE_TTL_GEOCODING_SECONDS", "abc"),
             ("CACHE_MAX_SIZE", "12.5"),
             ("REQUEST_TIMEOUT_SECONDS", "1-5"),
             ("RETRY_MAX_ATTEMPTS", "five"),
@@ -172,13 +182,13 @@ class TestNumericBounds:
 
     def test_cache_ttl_zero_is_allowed(self, monkeypatch):
         """Zero TTL should be allowed (disables cache)."""
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "0")
-        monkeypatch.setenv("CACHE_TTL_GEOCODING", "0")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "0")
+        monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "0")
 
         settings = Settings()
 
-        assert settings.cache_ttl_weather == 0
-        assert settings.cache_ttl_geocoding == 0
+        assert settings.cache_ttl_weather_seconds == 0
+        assert settings.cache_ttl_geocoding_seconds == 0
 
     def test_cache_max_size_minimum_value_is_one(self, monkeypatch):
         """Cache max size minimum value should be 1."""
@@ -226,8 +236,8 @@ class TestNumericBounds:
         ("field_name", "negative_value"),
         [
             ("RATE_LIMIT_RPM", "-7"),
-            ("CACHE_TTL_WEATHER", "-1"),
-            ("CACHE_TTL_GEOCODING", "-5"),
+            ("CACHE_TTL_WEATHER_SECONDS", "-1"),
+            ("CACHE_TTL_GEOCODING_SECONDS", "-5"),
             ("CACHE_MAX_SIZE", "-10"),
             ("REQUEST_TIMEOUT_SECONDS", "-2"),
             ("RETRY_MAX_ATTEMPTS", "-3"),
@@ -363,7 +373,7 @@ class TestSerialization:
     def test_settings_model_dump_returns_dict(self, monkeypatch):
         """Settings should be serializable to dict in Pydantic v2."""
         monkeypatch.setenv("RATE_LIMIT_RPM", "20")
-        monkeypatch.setenv("CACHE_TTL_WEATHER", "999")
+        monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "999")
 
         settings = Settings()
         data = settings.model_dump()
@@ -371,8 +381,8 @@ class TestSerialization:
         assert isinstance(data, dict)
         assert "rate_limit_rpm" in data
         assert data["rate_limit_rpm"] == 20
-        assert "cache_ttl_weather" in data
-        assert data["cache_ttl_weather"] == 999
+        assert "cache_ttl_weather_seconds" in data
+        assert data["cache_ttl_weather_seconds"] == 999
 
 
 class TestIsolationFromTheLocalEnvFile:

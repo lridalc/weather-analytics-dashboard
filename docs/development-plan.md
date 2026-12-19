@@ -438,7 +438,7 @@ git merge --no-ff feat/4-weather-history-domain-contracts -m "feat: merge histor
 | :----: | ---------------------------------------------------------------------- |
 | 1      | `test(infra): add sqlite history repository tests`                     |
 | 2      | `feat(infra): implement sqlite history repository with aiosqlite`      |
-| 3      | `feat(infra): add FIFO eviction (max 10 entries per location)`             |
+| 3      | `feat(infra): add FIFO eviction (max 10 entries per place found)`      |
 | 4      | `chore(bootstrap): wire sqlite repository dependencies into container` |
 
 **Merge to develop:**
@@ -450,12 +450,15 @@ git merge --no-ff feat/4-weather-history-infra -m "feat: merge SQLite history re
 
 **Branch:** `feat/4-weather-history-application`
 
-| Commit | Message                                                              |
-| :----: | -------------------------------------------------------------------- |
-| 1      | `test(application): add history service tests`                       |
-| 2      | `feat(application): implement history retrieval service`             |
-| 3      | `feat(application): extend GetCurrentWeatherService to save queries` |
-| 4      | `chore(application): wire history service dependencies`              |
+| Commit | Message                                                               |
+| :----: | --------------------------------------------------------------------- |
+| 1      | `test(application): add history service tests`                        |
+| 2      | `feat(application): implement history retrieval service`              |
+| 3      | `feat(application): extend GetCurrentWeatherService to save queries`  |
+| 4      | `feat(application): extend GetForecastWeatherService to save queries` |
+| 5      | `chore(application): wire history service dependencies`               |
+
+Commit 4 was added: the history keeps forecasts as well as current weather ([ADR-031](decisions.md#adr-031-history-entries-search-by-place-found-and-retention-per-place)), so the forecast use case saves its queries too. Commits 3 and 4 also change the API response and the CLI output, which say whether the query was saved ([ADR-033](decisions.md#adr-033-history-saving-each-query-in-its-use-case)).
 
 **Merge to develop:**
 ```bash
@@ -470,8 +473,8 @@ git merge --no-ff feat/4-weather-history-application -m "feat: merge history app
 | :----: | ---------------------------------------------------------------- |
 | 1      | `test(api): add failing tests for GET /weather/history endpoint` |
 | 2      | `feat(api): implement GET /weather/history endpoint`             |
-| 3      | `feat(api): add history-specific error mapping`                  |
-| 4      | `chore(bootstrap): wire history endpoint dependencies`           |
+
+The error mapping and the wiring need no commits of their own: history storage errors have been mapped since 11.1 and the error handlers are global ([ADR-028](decisions.md#adr-028-error-mapping-in-the-presentation-layer)), and the container has built the history use case since 11.3, so commit 2 adds only the FastAPI dependency that reads it.
 
 **Merge to develop:**
 ```bash
@@ -486,7 +489,8 @@ git merge --no-ff feat/4-weather-history-api -m "feat: merge history API endpoin
 | :----: | ------------------------------------------------------------ |
 | 1      | `test(cli): add failing tests for 'weather history' command` |
 | 2      | `feat(cli): implement 'weather history' command`             |
-| 3      | `refactor(cli): improve history output formatting`           |
+| 3      | `refactor(cli): share how commands run a use case`           |
+| 4      | `refactor(cli): improve history output formatting`           |
 
 **Merge to develop:**
 ```bash

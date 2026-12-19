@@ -106,7 +106,7 @@ The infrastructure layer provides concrete implementations for external dependen
 **Responsibilities:**
 
 - Implement weather providers (external APIs)
-- Handle data persistence for query history
+- Handle data persistence for query history (SQLite, through SQLAlchemy async and aiosqlite)
 - Implement caching mechanisms
 - Perform HTTP communication with retry logic
 - Provide the shared geocoding service used by providers that require coordinate resolution
@@ -247,6 +247,10 @@ User → API/CLI/Web → Application → WeatherProvider → (Decorator Cache) �
 - GetForecastWeatherService
 - GetQueryHistoryService
 
+The two weather services save every query that succeeds to the history, after the provider returns; a query the provider fails is not saved. They return the result together with whether it was saved, so each interface can tell the user, and the domain models stay as they are. The time saved is when the user asked: the services read it from a clock passed in at start up, just before calling the provider, so tests can fix it without touching the system clock.
+
+The history service returns the entries that match a location as one list, most recent first, with current weather and forecasts mixed. Grouping them by place is a presentation concern, done in one module shared by the three interfaces, like the input rules: the entries of each place found go together, and the place asked about most recently comes first. The grouping sorts nothing, so it keeps the order the service gives. The API returns one block per place, with each entry marked as a current weather or a forecast query.
+
 ---
 
 ## Domain Models
@@ -272,10 +276,18 @@ class DailyForecast:
 class ForecastData:
     location: str                         # as requested
     resolved_location: ResolvedLocation   # as found by the provider
-    daily_forecasts: list[DailyForecast]  # in date order, starting today
+    daily_forecasts: tuple[DailyForecast, ...]  # in date order, starting today
+
+class HistoryEntry:
+    queried_at: datetime                  # when the query was made, in UTC
+    result: WeatherData | ForecastData    # what the query returned
 ```
 
-A forecast stores its location once, next to the list of days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
+Every domain model is immutable (a frozen dataclass with slots), and the days of a forecast are a tuple, so a model can be shared, for example by a cache serving several requests, without copies.
+
+A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
+
+A history entry keeps when a query was made and what it returned. The location as requested and the place found are already in the result, so the entry does not repeat them, and the kind of query is the kind of result: current weather and forecasts are both kept. The time of the query is not the time of the data, which is the provider's.
 
 ---
 
@@ -287,9 +299,17 @@ class WeatherProviderPort:
     async def get_forecast_weather(location, days, country_code=None): ...
 
 class HistoryRepositoryPort:
-    async def save(): ...
-    async def get_last(): ...
+    async def save(entry): ...
+    async def get_last(location, country_code=None): ...
 ```
+
+The history of a place is everything asked about it, however it was typed: "lond" and "London" that both found London share one history. `get_last` compares the text, ignoring case as Python's `str.casefold()` does ("ß" equals "ss"), with the location as requested and with the name of the place found, and returns every entry of the places that matched, most recent first. A text that never led to a place finds nothing, and a place with the same name but another region or country is a different place, so a text that leads to two places returns both. A country code keeps only the places of that country. Nothing is looked up in the geocoding service: places are compared by the names the entries already hold. When nothing matches, the result is empty and it is up to each interface to say there is no history.
+
+A repository keeps at most 10 entries per place found (name, region and country code) and drops the oldest when it saves one more. Both repositories, the in-memory one used by the tests and the SQLite one, must pass the same contract tests: the contract is a set of base test classes that pytest does not collect, and the tests of each repository inherit them in the folder of its layer, with a fresh repository for each test.
+
+The SQLite repository keeps the history in one table. Only what a query searches, groups or sorts by has a column of its own: when the query was made, the texts it is searched by, folded in Python, and the exact name, region and country of the place found. The result is kept whole as JSON, with its type to read it back as. These records are a storage detail: the repository turns them into history entries and never hands them out. Places are compared with SQL's `IS`, not `=`, because a place may lack its region or its country, and the entries beyond the limit are dropped in the same transaction as the save, so a reader never sees more than 10.
+
+The file is set with `HISTORY_DATABASE_PATH` (`data/history.db` by default, relative to the working directory, like the `.env` file). The engine is built at start up without opening a connection and is closed with the container. The repository creates the folder, the file and the table the first time it is used, and logs it when it creates the file, so a path that cannot be written only breaks the history, never the start up. A stored entry that cannot be read back is a storage failure like any other.
 
 ---
 
@@ -305,6 +325,8 @@ Errors are handled in layers, with explicit mapping at each boundary:
 The error code is an interface concern, like the HTTP status, so it is decided at the edge: one table serves the three interfaces, and the use cases stay thin orchestrators. Any exception without a mapping becomes `INTERNAL_ERROR`.
 
 Infrastructure failures never leak to clients: provider and internal errors carry generic messages, and the details go only to the logs. The same error taxonomy is applied consistently across all three interfaces.
+
+A failure of the history storage is a domain error of its own, not a provider error, raised by the repository when the history cannot be saved or read. When reading fails, it becomes `INTERNAL_ERROR` with the generic message, and the API and the CLI log it as one error line with its root cause; its traceback, through the database library, is logged only at DEBUG. Any other `INTERNAL_ERROR` keeps its traceback in the error, because it is a bug and the stack is what finds it. When saving fails after a successful query, the query still succeeds: the service logs a warning and returns the weather marked as not saved. The API response says `saved_to_history: false` and the CLI adds a note on stderr. The warning is one line with the root cause of the failure (for example, a file that cannot be opened) and no traceback, because in the CLI it shares the terminal with a command that worked, and the root cause already says what to fix. Only a storage failure is handled this way: any other error while saving is a bug, and it ends in `INTERNAL_ERROR` instead of hiding behind a successful response.
 
 Input validation follows the same pattern. The rules for a location, a country code and a number of forecast days (trimming, length limits, two-letter format, upper case, a whole number within the provider's range) live in a single presentation module shared by the three interfaces. Each rule returns the normalized value or raises an error with the message for the user, and each interface only turns that error into its own kind of rejection (an `INVALID_INPUT` response for the API, a usage error with exit code 2 for the CLI), so the three interfaces accept the same input and explain a rejection with the same words.
 

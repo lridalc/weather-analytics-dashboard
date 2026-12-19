@@ -1,1 +1,1 @@
-"""Weather Analytics Dashboard"""
+"""Weather Analytics Dashboard."""

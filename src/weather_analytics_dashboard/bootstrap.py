@@ -2,16 +2,25 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
+from sqlalchemy import URL
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
+    GetQueryHistoryService,
 )
 from weather_analytics_dashboard.config import Settings, get_settings, setup_logging
-from weather_analytics_dashboard.domain import WeatherProviderPort
+from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
+from weather_analytics_dashboard.domain import (
+    HistoryRepositoryPort,
+    WeatherProviderPort,
+)
 from weather_analytics_dashboard.infrastructure.geocoding import GeocodingService
+from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -19,7 +28,7 @@ from weather_analytics_dashboard.infrastructure.weather_providers import (
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Container:
     """Container holding all application dependencies.
 
@@ -30,19 +39,26 @@ class Container:
         settings: Application configuration
         http_client: HTTP client shared by every outbound adapter; closed by aclose()
         weather_provider: Weather provider, typed as its domain port
+        history_engine: Engine on the history database; disposed by aclose()
+        history_repository: Query history, typed as its domain port
         get_current_weather_service: Current weather use case
         get_forecast_weather_service: Daily forecast use case
+        get_query_history_service: Query history use case
     """
 
     settings: Settings
     http_client: httpx.AsyncClient
     weather_provider: WeatherProviderPort
+    history_engine: AsyncEngine
+    history_repository: HistoryRepositoryPort
     get_current_weather_service: GetCurrentWeatherService
     get_forecast_weather_service: GetForecastWeatherService
+    get_query_history_service: GetQueryHistoryService
 
     async def aclose(self) -> None:
-        """Release the resources the container owns, such as the HTTP client."""
+        """Release the resources the container owns: HTTP client and database."""
         await self.http_client.aclose()
+        await self.history_engine.dispose()
 
 
 def bootstrap(settings: Settings | None = None) -> Container:
@@ -63,13 +79,9 @@ def bootstrap(settings: Settings | None = None) -> Container:
     Raises:
         ConfigurationError: If configuration validation fails (via get_settings).
     """
-    # 1. Load configuration
     if settings is None:
         settings = get_settings()  # Cached validated settings
 
-    assert settings is not None
-
-    # 2. Configure logging (idempotent - safe to call multiple times)
     setup_logging(settings)
 
     logger.info("Bootstrapping Weather Analytics Dashboard...")
@@ -78,7 +90,6 @@ def bootstrap(settings: Settings | None = None) -> Container:
     logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
-    # 3. Build Infrastructure Layer
     # No retries until v0.5.0: a failed call raises WeatherProviderUnavailableError.
     # Redirects are not followed: adapters treat 3xx as an invalid response.
     http_client = httpx.AsyncClient(
@@ -88,30 +99,46 @@ def bootstrap(settings: Settings | None = None) -> Container:
     geocoding_service = GeocodingService(
         http_client=http_client,
         base_url=settings.geocoding_api_url,
-        cache_ttl_seconds=settings.cache_ttl_geocoding,
+        cache_ttl_seconds=settings.cache_ttl_geocoding_seconds,
         cache_max_size=settings.cache_max_size,
     )
 
-    # 4. Build Weather Provider (infrastructure adapter behind the domain port)
     weather_provider = OpenMeteoAdapter(
         http_client=http_client,
         base_url=settings.weather_api_url,
         geocoding_service=geocoding_service,
     )
 
-    # 5. Build Repositories (in future phases)
+    # Opens no connection: the repository creates the database on first use.
+    # Built from its parts, so a "?" in the path is not read as URL parameters.
+    history_engine = create_async_engine(
+        URL.create("sqlite+aiosqlite", database=str(settings.history_database_path))
+    )
+    history_repository = SqliteHistoryRepository(
+        history_engine, MAX_HISTORY_ENTRIES_PER_PLACE
+    )
 
-    # 6. Build Application Services
-    get_current_weather_service = GetCurrentWeatherService(weather_provider)
-    get_forecast_weather_service = GetForecastWeatherService(weather_provider)
+    # One clock for both use cases: the real time, aware and in UTC.
+    def clock() -> datetime:
+        return datetime.now(UTC)
 
-    # 7. Assemble and return container
+    get_current_weather_service = GetCurrentWeatherService(
+        weather_provider, history_repository, clock
+    )
+    get_forecast_weather_service = GetForecastWeatherService(
+        weather_provider, history_repository, clock
+    )
+    get_query_history_service = GetQueryHistoryService(history_repository)
+
     container = Container(
         settings=settings,
         http_client=http_client,
         weather_provider=weather_provider,
+        history_engine=history_engine,
+        history_repository=history_repository,
         get_current_weather_service=get_current_weather_service,
         get_forecast_weather_service=get_forecast_weather_service,
+        get_query_history_service=get_query_history_service,
     )
 
     logger.info("✅ Dependency graph built successfully")

@@ -1,40 +1,15 @@
 """Integration tests for the /weather/forecast endpoint."""
 
-# Cases, by section:
-#
-# --- Successful request ---
-# - returns 200 with location, resolved_location and daily_forecasts
-# - passes location, days and country_code to the service unchanged
-# - uses 5 days and no country code when both are omitted
-# - passes the country code in upper case
-# - passes the location without surrounding spaces
-#
-# --- Invalid location and country code (shared validators) ---
-# Every rejection also checks that the service is never awaited.
-# - rejects a missing location with 400 INVALID_INPUT
-# - rejects a blank location with 400 INVALID_INPUT
-# - rejects a bad country_code with 400 INVALID_INPUT
-#
-# --- Invalid days ---
-# Every rejection also checks that the service is never awaited.
-# - rejects 0, 17 and a negative number with 400 INVALID_INPUT
-# - rejects a non-integer ("abc", "2.5") with 400 INVALID_INPUT
-# - accepts the limits 1 and 16 and passes them to the service
-#
-# --- Error mapping ---
-# - maps each domain error to its status code and error body (same table as /current)
-# - leaves the traceback of an unexpected error to the server (not logged twice)
-#
-# --- Wired endpoint ---
-# - returns the forecast found by the real container (geocoding + forecast mocked)
-
 from datetime import date
 from unittest.mock import create_autospec
 
 import pytest
 from fastapi.testclient import TestClient
 
-from weather_analytics_dashboard.application import GetForecastWeatherService
+from weather_analytics_dashboard.application import (
+    GetForecastWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     DailyForecast,
@@ -63,25 +38,28 @@ INVALID_DAYS_MESSAGE = "Invalid parameter 'days': must be an integer from 1 to 1
 def forecast_service():
     """Stand in for the use case, returning a two-day forecast of Atlantis (ZA)."""
     service = create_autospec(GetForecastWeatherService, instance=True)
-    service.execute.return_value = ForecastData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=ForecastData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            daily_forecasts=(
+                DailyForecast(
+                    date=date(2026, 12, 6),
+                    min_temperature=12.1,
+                    max_temperature=19.3,
+                    avg_temperature=15.7,
+                ),
+                DailyForecast(
+                    date=date(2026, 12, 7),
+                    min_temperature=11.0,
+                    max_temperature=21.5,
+                    avg_temperature=16.2,
+                ),
+            ),
         ),
-        daily_forecasts=[
-            DailyForecast(
-                date=date(2026, 12, 6),
-                min_temperature=12.1,
-                max_temperature=19.3,
-                avg_temperature=15.7,
-            ),
-            DailyForecast(
-                date=date(2026, 12, 7),
-                min_temperature=11.0,
-                max_temperature=21.5,
-                avg_temperature=16.2,
-            ),
-        ],
+        saved=True,
     )
     return service
 
@@ -124,7 +102,20 @@ class TestGetForecastWeatherEndpoint:
                     "avg_temperature": 16.2,
                 },
             ],
+            "saved_to_history": True,
         }
+
+    def test_returns_200_saying_the_forecast_was_not_saved_when_saving_failed(
+        self, api_client, forecast_service
+    ):
+        forecast_service.execute.return_value = QueryOutcome(
+            result=forecast_service.execute.return_value.result, saved=False
+        )
+
+        response = api_client.get("/weather/forecast", params={"location": "Atlantis"})
+
+        assert response.status_code == 200
+        assert response.json()["saved_to_history"] is False
 
     def test_passes_location_days_and_country_code_to_the_service_unchanged(
         self, api_client, forecast_service
@@ -214,8 +205,8 @@ class TestInvalidLocationAndCountryCode:
         forecast_service.execute.assert_not_awaited()
 
 
-class TestInvalidDays:
-    """Rejection of a days value outside 1 to 16, the range Open-Meteo accepts."""
+class TestDaysRange:
+    """Accepted and rejected days values: 1 to 16, the range Open-Meteo accepts."""
 
     @pytest.mark.parametrize("days", ["0", "17", "-1"])
     def test_rejects_days_out_of_range_with_400_invalid_input(
@@ -365,6 +356,7 @@ class TestWiredEndpoint:
                     "avg_temperature": 21.2,
                 },
             ],
+            "saved_to_history": True,
         }
         forecast_request = httpx_mock.get_requests()[1]
         assert forecast_request.url.params["forecast_days"] == "2"
