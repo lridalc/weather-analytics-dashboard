@@ -1,4 +1,4 @@
-"""HTTP client shared by every outbound call: error translation and retries."""
+"""HTTP client shared by every outbound call: translation, retries, rate limit."""
 
 import asyncio
 import logging
@@ -20,6 +20,8 @@ from weather_analytics_dashboard.domain import (
     ProviderUnavailableError,
 )
 
+from .rate_limiter import RateLimiter
+
 logger = logging.getLogger(__name__)
 
 # The first request is not a retry: total attempts = retries + this one.
@@ -32,9 +34,14 @@ class HttpClient:
     """Send GET requests to external APIs and return their decoded JSON body.
 
     It is the one place every outbound call goes through, so that the translation
-    of failures into domain exceptions, the retries and, later, the rate limit are
-    written once and not once per service. It does not own the ``httpx`` client:
-    whoever created it closes it.
+    of failures into domain exceptions, the retries and the rate limit are written
+    once and not once per service. It does not own the ``httpx`` client: whoever
+    created it closes it.
+
+    Every attempt, retries included, first asks the shared ``RateLimiter``, because
+    each one is a real call that spends quota. If the limit is reached no request
+    is made and the call fails with ``ProviderRateLimitError``, which is not
+    retried.
 
     Only transient failures are retried, those that become
     ``ProviderUnavailableError`` (transport errors and 5xx). A 4xx or an invalid
@@ -48,6 +55,7 @@ class HttpClient:
         *,
         max_retries: int,
         initial_wait_seconds: float,
+        rate_limiter: RateLimiter,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """Store the collaborators and the retry policy.
@@ -57,11 +65,13 @@ class HttpClient:
             max_retries: Retries after the first attempt; 0 makes a single attempt.
             initial_wait_seconds: Wait before the first retry; it doubles each
                 time. 0 means no waiting.
+            rate_limiter: Global limit shared by every call made through this client.
             sleep: Coroutine function that waits; injected so tests do not sleep.
         """
         self._client = client
         self._max_retries = max_retries
         self._initial_wait_seconds = initial_wait_seconds
+        self._rate_limiter = rate_limiter
         self._sleep = sleep
 
     async def get_json(
@@ -81,7 +91,8 @@ class HttpClient:
         Raises:
             ProviderUnavailableError: A transport error (including timeouts) or a
                 5xx response, after the retries are exhausted.
-            ProviderRateLimitError: The API answered HTTP 429.
+            ProviderRateLimitError: The API answered HTTP 429, or the local rate
+                limit was reached and no request was made.
             ProviderInvalidRequestError: The API answered any other 4xx.
             ProviderInvalidResponseError: The response was a 1xx or 3xx, had an
                 undecodable body or a body that is not JSON.
@@ -97,7 +108,12 @@ class HttpClient:
         return await retrying(self._attempt, url, params, api_name)
 
     async def _attempt(self, url: str, params: RequestParams, api_name: str) -> object:
-        """Make one request and translate its outcome."""
+        """Make one request, if the rate limit allows it, and translate its outcome."""
+        if not self._rate_limiter.try_acquire():
+            raise ProviderRateLimitError(
+                f"{api_name} not called: local rate limit of "
+                f"{self._rate_limiter.requests_per_minute} requests per minute reached"
+            )
         try:
             response = await self._client.get(url, params=params)
         except httpx.DecodingError as error:

@@ -12,13 +12,15 @@ from weather_analytics_dashboard.domain import (
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
-from weather_analytics_dashboard.infrastructure.http import HttpClient
+from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 
 URL = "https://provider.test/v1/data"
 PARAMS = {"name": "Madrid", "count": 1, "latitude": 40.5}
 API_NAME = "Weather API"
 BODY = {"value": 42}
 INITIAL_WAIT_SECONDS = 1
+# High enough that a test which does not care about the rate limit never hits it.
+UNREACHABLE_LIMIT = 1_000_000
 # A wait that no other number in a log line can match by accident.
 DISTINCTIVE_WAIT_SECONDS = 2.5
 
@@ -53,6 +55,11 @@ DISTINCTIVE_WAIT_SECONDS = 2.5
 # - one WARNING per retry: API, reason, attempt out of total, wait
 # - no warning without a retry
 #
+# Rate limit
+# - when the limiter is full no request is made, with the exact error
+# - every retry counts as a request: the limit can stop a retry sequence
+# - the local rate limit error is not retried
+#
 # Ownership
 # - the httpx client it was given stays open
 
@@ -78,12 +85,15 @@ def make_client(httpx_client, waits):
         waits.append(seconds)
 
     def _make(
-        max_retries: int = 0, initial_wait_seconds: float = INITIAL_WAIT_SECONDS
+        max_retries: int = 0,
+        initial_wait_seconds: float = INITIAL_WAIT_SECONDS,
+        rate_limiter: RateLimiter | None = None,
     ) -> HttpClient:
         return HttpClient(
             httpx_client,
             max_retries=max_retries,
             initial_wait_seconds=initial_wait_seconds,
+            rate_limiter=rate_limiter or RateLimiter(UNREACHABLE_LIMIT),
             sleep=fake_sleep,
         )
 
@@ -414,6 +424,78 @@ class TestLogging:
             await make_client(max_retries=2).get_json(URL, PARAMS, api_name=API_NAME)
 
         assert caplog.records == []
+
+
+class TestRateLimit:
+    """The local rate limit is consulted before every attempt."""
+
+    async def test_no_request_is_made_when_the_limiter_is_full(
+        self, make_client, httpx_mock
+    ):
+        limiter = RateLimiter(1)
+        limiter.try_acquire()
+
+        with pytest.raises(ProviderRateLimitError) as raised:
+            await make_client(rate_limiter=limiter).get_json(
+                URL, PARAMS, api_name=API_NAME
+            )
+
+        assert message_of(raised) == (
+            f"{API_NAME} not called: local rate limit of 1 requests per minute reached"
+        )
+        assert httpx_mock.get_requests() == []
+
+    async def test_the_message_names_the_api_and_the_limit_of_the_call(
+        self, make_client, httpx_mock
+    ):
+        limiter = RateLimiter(5)
+        for _ in range(5):
+            limiter.try_acquire()
+
+        with pytest.raises(ProviderRateLimitError) as raised:
+            await make_client(rate_limiter=limiter).get_json(
+                URL, PARAMS, api_name="Geocoding API"
+            )
+
+        assert message_of(raised) == (
+            "Geocoding API not called: local rate limit of 5 requests per minute "
+            "reached"
+        )
+
+    async def test_a_request_within_the_limit_is_made(self, make_client, httpx_mock):
+        httpx_mock.add_response(json=BODY)
+
+        result = await make_client(rate_limiter=RateLimiter(1)).get_json(
+            URL, PARAMS, api_name=API_NAME
+        )
+
+        assert result == BODY
+
+    async def test_each_retry_counts_as_a_request(self, make_client, httpx_mock):
+        httpx_mock.add_response(status_code=503)
+        httpx_mock.add_response(status_code=503)
+
+        with pytest.raises(ProviderRateLimitError) as raised:
+            await make_client(max_retries=2, rate_limiter=RateLimiter(2)).get_json(
+                URL, PARAMS, api_name=API_NAME
+            )
+
+        assert "local rate limit of 2 requests per minute" in message_of(raised)
+        assert len(httpx_mock.get_requests()) == 2
+
+    async def test_the_local_limit_error_is_not_retried(
+        self, make_client, httpx_mock, waits
+    ):
+        httpx_mock.add_response(status_code=503)
+
+        with pytest.raises(ProviderRateLimitError):
+            await make_client(max_retries=3, rate_limiter=RateLimiter(1)).get_json(
+                URL, PARAMS, api_name=API_NAME
+            )
+
+        # One wait only: the one after the 503, before the limit stopped the retry.
+        assert waits == [INITIAL_WAIT_SECONDS]
+        assert len(httpx_mock.get_requests()) == 1
 
 
 class TestOwnership:
