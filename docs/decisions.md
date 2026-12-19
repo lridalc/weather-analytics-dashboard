@@ -78,6 +78,7 @@ Each ADR follows this structure:
 | ADR-029 | External       | Daily forecast                   | Local days, 1-16 range             | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
 | ADR-030 | External       | Forecast days without data       | Trailing empty days left out       | [🔗](#adr-030-forecast-days-without-data-left-out) |
 | ADR-031 | Data           | History search and retention     | By place found, 10 per place       | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| ADR-032 | Data           | History storage                  | One SQLite table, result as JSON   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 
 ---
 
@@ -555,7 +556,7 @@ If persistence becomes trivial or tightly coupled to domain.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy): the domain models are frozen dataclasses, not Pydantic models, and the SQLAlchemy records live in the infrastructure, apart from them.
 
 ### Context
 
@@ -1632,6 +1633,53 @@ The scope asks for the last 10 queries of a location, with at most 10 kept per l
 
 If users look for places by names that were never asked for (then aliases or a places table), or if the history grows beyond what a scan per query can serve.
 
+## ADR-032: History Storage: One SQLite Table Through SQLAlchemy
+
+### Status
+
+Accepted. Builds on [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql) (SQLite), [ADR-012](#adr-012-domain-vs-orm-separate-models) (storage records apart from the domain models) and [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (what the history keeps and how it is searched).
+
+### Context
+
+ADR-031 says what an entry holds and how the history is searched, not how SQLite keeps it. A result comes in two shapes: the current weather, and a forecast with one row of temperatures per day. The history is a secondary feature, which must never take down the main query. The project already lists SQLAlchemy async and aiosqlite in its stack.
+
+### Decision
+
+- **Access:** SQLAlchemy 2.0 async, with aiosqlite as its driver (`sqlite+aiosqlite`). `HistoryRecord`, in the infrastructure, describes the table; the repository turns records into `HistoryEntry` and back, and never hands a record out
+- **Table:** one table, `history_entries`, with a column only for what a query searches, groups or sorts by: `id` (grows with every entry saved and breaks ties), `queried_at`, `location_folded` and `resolved_name_folded` (folded with `casefold()` in Python), and `resolved_name`, `resolved_region` and `resolved_country_code`. The result is kept whole as JSON, with `result_type` (`current` or `forecast`) saying which model to read it back as. Datetimes are stored in UTC and come back aware. Places are compared with `IS`, not `=`, because a place may lack its region or its country
+- **Location:** `HISTORY_DATABASE_PATH`, `data/history.db` by default, relative to the working directory like the `.env` file. In Docker it points into the data volume
+- **Creation:** the engine is built in `bootstrap()` and opens no connection; `Container.aclose()` disposes of it. The repository creates the folder, the file and the table the first time it is used, and logs at INFO when it creates the file
+- **Retention:** the entries beyond the limit are dropped in the same transaction as the save
+- **Migrations:** none yet
+
+### Rationale
+
+- SQLAlchemy is already the project's ORM (ADR-002, ADR-012) and builds parameterized queries; aiosqlite keeps every call async
+- Columns only for what SQL uses keep one table and simple queries: the rest of a result is only ever read whole
+- The folded copies serve the search, which ignores case (ADR-031); the exact columns serve the grouping, so two places that fold alike ("Gießen" and "Giessen") stay apart, as in the fake
+- A path relative to the working directory follows the same rule as the `.env` file: one rule for where the application keeps its files
+- Creating the database on first use means a path that cannot be written only breaks the history, never the start up (ADR-031)
+- Dropping in the same transaction never leaves more entries than the limit for a reader to see
+
+### Consequences
+
+**Positive:**
+
+- The SQLite repository passes the same contract tests as the in-memory fake
+- The application starts whatever the state of the history file
+- One table, easy to inspect with any SQLite tool
+
+**Negative:**
+
+- Temperatures and forecast days cannot be queried with SQL
+- Like the `.env` file, the history depends on the folder the application starts from
+- Until there are migrations, a schema change needs its own handling of existing files
+- The first call of a run does extra work (logged when it creates the file)
+
+### When to Revisit
+
+When the schema changes and there is real data to keep (then migrations, with Alembic); if analytics need to query the results (then columns or a table for them); or if the history moves to a server database.
+
 ---
 
 # QUICK REFERENCE
@@ -1650,7 +1698,7 @@ If users look for places by names that were never asked for (then aliases or a p
 | **Configuration**   | Pydantic Settings       | [ADR-016](#adr-016-configuration-management-pydantic-settings) |
 | **HTTP Client**     | HTTPX                   | [ADR-008](#adr-008-http-client-httpx-async-vs-requests) |
 | **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff) |
-| **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql) |
+| **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql), [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | **ORM**             | SQLAlchemy 2.0+ (async) | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
 | **Cache Strategy**  | In-memory dict + TTL    | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache), [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) |
 | **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection) |
@@ -1717,5 +1765,9 @@ If users look for places by names that were never asked for (then aliases or a p
 | 2026-11-29 | ADR-028 | Error mapping in the presentation layer           | Accepted   | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | 2026-11-29 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
 | 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Accepted   | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| 2026-12-06 | ADR-030 | Forecast days without data left out               | Accepted   | [🔗](#adr-030-forecast-days-without-data-left-out) |
+| 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Amended    | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
 | 2026-12-18 | ADR-031 | History search by place found, 10 per place       | Accepted   | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
 | 2026-12-18 | ADR-028 | Error mapping in the presentation layer           | Amended    | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
+| 2026-12-19 | ADR-032 | One SQLite table for the history, result as JSON  | Accepted   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
+| 2026-12-19 | ADR-012 | Separate domain and ORM models                    | Amended    | [🔗](#adr-012-domain-vs-orm-separate-models) |
