@@ -1713,7 +1713,7 @@ ADR-031 says that a query that succeeds is saved to the history, and that a fail
 - The note goes to stderr so stdout keeps only the weather, for anyone who pipes it
 - Reading the clock before the call records when the user asked, not when the provider answered; an injected clock makes that time testable without patching the system clock
 - ADR-031 protects the query from the history failing as storage: a full disk or a file that cannot be written, which the user can do nothing about. Any other exception is a bug in the code, not a failure of the history: caught, it would turn into a warning behind a 200 and leave the history broken without anyone noticing. So letting it through does not contradict ADR-031
-- In the CLI the logs share the terminal with a command that worked: a traceback (about 30 lines) would bury the result. The root cause (for example `OperationalError: unable to open database file`) says what to fix, while the SQLAlchemy wrapper above it adds the SQL statement and its values, which do not belong in the logs
+- In the CLI the logs share the terminal with a command that worked: a traceback (about 30 lines) would bury the result. The root cause (for example `OperationalError: unable to open database file`) already says what to fix; the rest of the traceback goes through SQLAlchemy and adds nothing a user can act on (corrected on 2026-12-19: this reason said the SQL statement and its values do not belong in the logs, but the logs are for whoever runs the service, and they already hold the location asked for)
 - The history service returns data, not a layout: grouping by place is a presentation choice
 
 ### Consequences
@@ -1828,3 +1828,4 @@ When a third use case saves queries (then extract the save step); if saving slow
 | 2026-12-19 | ADR-012 | Separate domain and ORM models                    | Amended    | [🔗](#adr-012-domain-vs-orm-separate-models) |
 | 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Accepted   | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
 | 2026-12-19 | ADR-031 | History search by place found, 10 per place       | Amended    | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| 2026-12-19 | ADR-033 | Each use case saves its query, with a saved flag  | Corrected  | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
