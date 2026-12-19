@@ -272,7 +272,7 @@ class TestEnvironment:
     @pytest.mark.parametrize(
         "invalid_env",
         ["staging", "production", "DEVELOPMENT", "Dev", "PROD", "", " "],
-        ids=lambda x: f"'{x}'" if x.strip() else f"'{repr(x)}'",
+        ids=lambda x: f"'{x}'" if x.strip() else f"'{x!r}'",
     )
     def test_invalid_environment_raises_validation_error(
         self, invalid_env, monkeypatch
@@ -303,7 +303,7 @@ class TestLogLevel:
     @pytest.mark.parametrize(
         "invalid_level",
         ["VERBOSE", "WARN", "debug", "info", "warning", "", " ", "TRACE"],
-        ids=lambda x: f"'{x}'" if x.strip() else f"'{repr(x)}'",
+        ids=lambda x: f"'{x}'" if x.strip() else f"'{x!r}'",
     )
     def test_invalid_log_level_raises_validation_error(
         self, invalid_level, monkeypatch
