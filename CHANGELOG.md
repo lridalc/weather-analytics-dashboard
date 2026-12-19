@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `weather forecast` notes on stderr when it shows fewer days than requested, and the logs say how many days the provider had no data for (ADR-030).
+
+### Fixed
+- `/docs` shows each error status with its own example code and message; before, every status showed `INVALID_INPUT` with the location-not-found message.
+
 ## [v0.3.0] - 2026-12-06
 
 ### Added

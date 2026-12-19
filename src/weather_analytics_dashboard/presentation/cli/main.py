@@ -216,3 +216,10 @@ def forecast(
     click.echo(_format_place(result.resolved_location))
     for line in _format_forecast_table(result.daily_forecasts):
         click.echo(line)
+    # On stderr, so the table on stdout stays clean when redirected (ADR-030).
+    if len(result.daily_forecasts) < days:
+        click.echo(
+            f"Note: {len(result.daily_forecasts)} of the {days} days requested are "
+            "shown; the provider has no data for the rest yet.",
+            err=True,
+        )

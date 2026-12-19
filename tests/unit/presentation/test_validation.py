@@ -3,6 +3,7 @@
 import pytest
 
 from weather_analytics_dashboard.presentation.validation import (
+    normalize_country_code,
     normalize_days,
     normalize_location,
 )
@@ -26,6 +27,13 @@ class TestNormalizeLocation:
         location = "Mazandaran‌"
 
         assert normalize_location(f" {location} ") == location
+
+
+class TestNormalizeCountryCode:
+    """Rules for the country code."""
+
+    def test_ignores_surrounding_spaces_like_the_location(self):
+        assert normalize_country_code(" es ") == "ES"
 
 
 class TestNormalizeDays:

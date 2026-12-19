@@ -40,13 +40,15 @@ def normalize_country_code(country_code: str) -> str:
     """Accept a two-letter code in any case and return it upper case.
 
     ISO-3166-1 codes are upper case, so every interface hands them on that way.
+    Surrounding spaces are ignored, as in the location.
 
     Raises:
-        ValueError: If it is not exactly two letters.
+        ValueError: If it is not exactly two letters once stripped.
     """
-    if not re.fullmatch(r"[A-Za-z]{2}", country_code):
+    stripped = country_code.strip()
+    if not re.fullmatch(r"[A-Za-z]{2}", stripped):
         raise ValueError("must be a two-letter ISO-3166-1 code (e.g., ES)")
-    return country_code.upper()
+    return stripped.upper()
 
 
 def normalize_days(days: str) -> int:
