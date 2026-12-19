@@ -10,7 +10,7 @@
 A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
-> 🚧 **PROJECT STATUS:** v0.4.1 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with up-to-date dependencies. Next: retry and resilience (v0.5.0).
+> 🚧 **PROJECT STATUS:** v0.5.0 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with retries for transient provider failures and a global rate limit. Next: caching layer (v0.6.0).
 
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
@@ -74,7 +74,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 | 0.3.0   | Forecast System (`/weather/forecast`)    | ✅     |
 | 0.4.0   | History Persistence (`/weather/history`) | ✅     |
 | 0.4.1   | Dependency Upgrade (security fixes)      | ✅     |
-| 0.5.0   | Retry & Resilience                       | -      |
+| 0.5.0   | Retry & Resilience                       | ✅     |
 | 0.6.0   | Caching Layer                            | -      |
 | 0.7.0   | Web Dashboard                            | -      |
 | 0.8.0   | Docker Support                           | -      |
