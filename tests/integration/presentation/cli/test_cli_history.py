@@ -1,6 +1,7 @@
 """Integration tests for the 'weather history' CLI command."""
 
 import logging
+import sqlite3
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import create_autospec
 
@@ -175,6 +176,23 @@ class TestWeatherHistoryCommand:
             == "2026-12-19 17:55  forecast  1 day, 2026-12-19"
         )
 
+    def test_says_0_days_for_a_saved_forecast_without_days(
+        self, run_cli, history_service
+    ):
+        # The provider never returns one, but the history may hold it, written by
+        # another version or by hand.
+        history_service.execute.return_value = (
+            HistoryEntry(
+                queried_at=datetime(2026, 12, 19, 17, 55, tzinfo=UTC),
+                result=make_forecast(PAMPLONA, 0),
+            ),
+        )
+
+        result = run_cli(["history", "Pamplona"])
+
+        assert result.exit_code == 0
+        assert result.stdout.splitlines()[2] == "2026-12-19 17:55  forecast  0 days"
+
     def test_prints_a_message_and_exits_with_0_when_there_are_no_saved_queries(
         self, run_cli, history_service
     ):
@@ -275,18 +293,34 @@ class TestErrorMapping:
         assert result.stderr == f"Error: {error_message_for(exc)}\n"
         assert result.stdout == ""
 
-    def test_logs_a_history_storage_error_with_its_traceback(
+    def test_logs_a_history_storage_error_as_one_error_line_with_its_root_cause(
         self, run_cli, history_service, caplog
     ):
-        exc = HistoryStorageError("no such table: history")
+        exc = HistoryStorageError("Could not read the history")
+        exc.__cause__ = sqlite3.OperationalError("database is locked")
         history_service.execute.side_effect = exc
 
         run_cli(["history", "Pamplona"])
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-        assert len(errors) == 1
-        assert errors[0].exc_info is not None
-        assert errors[0].exc_info[1] is exc
+        assert [r.getMessage() for r in errors] == [
+            "Command failed with HistoryStorageError: "
+            "OperationalError: database is locked"
+        ]
+        assert errors[0].exc_info is None
+
+    def test_logs_the_traceback_of_a_history_storage_error_only_at_debug(
+        self, run_cli, history_service, caplog
+    ):
+        caplog.set_level(logging.DEBUG)
+        exc = HistoryStorageError("Could not read the history")
+        history_service.execute.side_effect = exc
+
+        run_cli(["history", "Pamplona"])
+
+        with_traceback = [r for r in caplog.records if r.exc_info]
+        assert [r.levelno for r in with_traceback] == [logging.DEBUG]
+        assert with_traceback[0].exc_info[1] is exc
 
 
 class TestContainerClosing:

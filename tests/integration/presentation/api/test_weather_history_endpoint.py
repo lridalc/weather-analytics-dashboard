@@ -1,5 +1,7 @@
 """Integration tests for the /weather/history endpoint."""
 
+import logging
+import sqlite3
 from datetime import UTC, date, datetime
 from unittest.mock import create_autospec
 
@@ -215,6 +217,37 @@ class TestStorageError:
             }
         }
         assert "history.db" not in response.text
+
+    def test_logs_the_error_as_one_error_line_with_its_root_cause(
+        self, api_client, history_service, caplog
+    ):
+        exc = HistoryStorageError("Could not read the history")
+        exc.__cause__ = sqlite3.OperationalError("database is locked")
+        history_service.execute.side_effect = exc
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        client.get("/weather/history", params={"location": "London"})
+
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert [r.getMessage() for r in errors] == [
+            "Request failed with HistoryStorageError: "
+            "OperationalError: database is locked"
+        ]
+        assert errors[0].exc_info is None
+
+    def test_logs_the_traceback_of_the_error_only_at_debug(
+        self, api_client, history_service, caplog
+    ):
+        caplog.set_level(logging.DEBUG)
+        exc = HistoryStorageError("Could not read the history")
+        history_service.execute.side_effect = exc
+        client = TestClient(api_client.app, raise_server_exceptions=False)
+
+        client.get("/weather/history", params={"location": "London"})
+
+        with_traceback = [r for r in caplog.records if r.exc_info]
+        assert [r.levelno for r in with_traceback] == [logging.DEBUG]
+        assert with_traceback[0].exc_info[1] is exc
 
 
 class TestWiredEndpoint:
