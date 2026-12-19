@@ -186,8 +186,8 @@ class TestInvalidLocationAndCountryCode:
         forecast_service.execute.assert_not_awaited()
 
 
-class TestInvalidDays:
-    """Rejection of a days value outside 1 to 16, the range Open-Meteo accepts."""
+class TestDaysRange:
+    """Accepted and rejected days values: 1 to 16, the range Open-Meteo accepts."""
 
     @pytest.mark.parametrize("days", ["0", "17", "-1"])
     def test_rejects_days_out_of_range_with_400_invalid_input(

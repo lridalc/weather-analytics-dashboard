@@ -108,8 +108,8 @@ class TestGetCurrentWeatherEndpoint:
         weather_service.execute.assert_awaited_once_with("Pamplona", country_code=None)
 
 
-class TestInvalidLocation:
-    """Rejection of a missing, blank or too long location."""
+class TestLocationLimits:
+    """Accepted and rejected locations, including the shortest and longest allowed."""
 
     def test_rejects_a_missing_location_with_400_invalid_input(
         self, api_client, weather_service

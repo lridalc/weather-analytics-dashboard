@@ -71,3 +71,13 @@ class TestNormalizeDays:
             normalize_days(days)
 
         assert str(error.value) == "must be an integer from 1 to 16"
+
+    # int() reads "005" without complaint, so the limit is a rule of ours: no more
+    # digits than the maximum has (two). The 5000-digit cases above cannot tell
+    # a limit of two from a limit of three.
+    def test_rejects_more_digits_than_the_maximum_has(self):
+        with pytest.raises(InvalidInputError, match="must be an integer"):
+            normalize_days("005")
+
+    def test_accepts_leading_zeros_within_the_digit_limit(self):
+        assert normalize_days("05") == 5

@@ -186,8 +186,8 @@ class TestInvalidLocationAndCountryCode:
         forecast_service.execute.assert_not_awaited()
 
 
-class TestInvalidDays:
-    """Rejection of a --days value outside 1 to 16, the range Open-Meteo accepts.
+class TestDaysRange:
+    """Accepted and rejected --days values: 1 to 16, the range Open-Meteo accepts.
 
     The value goes as --days=VALUE so that click never reads -1 as another option.
     """
@@ -286,9 +286,7 @@ class TestHelp:
 class TestWiredCommand:
     """Command through the real container, with only the network mocked."""
 
-    def test_prints_the_forecast_found_by_the_wired_provider(
-        self, isolated_settings, httpx_mock
-    ):
+    def test_prints_the_forecast_found_by_the_wired_provider(self, httpx_mock):
         httpx_mock.add_response(
             json={
                 "results": [
@@ -331,7 +329,7 @@ class TestWiredCommand:
         assert forecast_request.url.params["forecast_days"] == "2"
 
     def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
-        self, isolated_settings, monkeypatch, httpx_mock
+        self, monkeypatch, httpx_mock
     ):
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 

@@ -8,12 +8,14 @@ from click import Command
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
+from weather_analytics_dashboard.config import Settings, get_settings
+from weather_analytics_dashboard.presentation.api.app import create_app
+from weather_analytics_dashboard.presentation.cli.main import cli
+
 
 @pytest.fixture(scope="session")
 def app():
     """Create FastAPI app instance once per test session."""
-    from weather_analytics_dashboard.presentation.api.app import create_app
-
     return create_app()
 
 
@@ -30,8 +32,6 @@ def cli_runner():
     Uses Click's CliRunner for fast execution and coverage tracking.
     Use this for testing CLI behavior and logic.
     """
-    from weather_analytics_dashboard.presentation.cli.main import cli
-
     runner = CliRunner()
 
     def _run(args: list[str]):
@@ -117,9 +117,6 @@ def reset_settings_cache():
     This runs automatically to ensure that cached settings don't persist between tests,
     which would cause test isolation issues.
     """
-    # Clean the LRU cache
-    from weather_analytics_dashboard.config import get_settings
-
     get_settings.cache_clear()
 
     yield
@@ -147,21 +144,12 @@ def restore_root_logger():
 
 
 @pytest.fixture
-def isolated_settings(tmp_path, monkeypatch):
-    """Fixture for integration tests that need real .env file isolation.
+def isolated_settings():
+    """Return the Settings class, for tests that build their own instance.
 
-    Creates an isolated environment with:
-    - Clean directory (tmp_path)
-    - No pre-existing environment variables (inherits from clear_env)
-    - Settings class imported after directory change
+    The isolation comes from the autouse fixtures: clear_env leaves no variables
+    set and run_outside_the_repository runs the test in an empty directory.
     """
-    # Change to temporary directory
-    monkeypatch.chdir(tmp_path)
-
-    # Import Settings after changing directory to ensure it reads the .env from tmp_path
-    from weather_analytics_dashboard.config import Settings
-
-    # Return the Settings class, not an instance
     return Settings
 
 
