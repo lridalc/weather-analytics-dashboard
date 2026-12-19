@@ -22,8 +22,8 @@ class ProviderError(DomainError):
 class ProviderUnavailableError(ProviderError):
     """Raised when the provider is temporarily unavailable.
 
-    This includes network timeouts, 5xx responses, and retry exhaustion.
-    Infrastructure adapters should raise this after retries are exhausted.
+    This includes network timeouts and 5xx responses. The shared HTTP client
+    raises it when its retries run out.
     """
 
     def __init__(self, details: str = "Service temporarily unavailable") -> None:
