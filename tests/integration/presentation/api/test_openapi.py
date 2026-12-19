@@ -97,6 +97,39 @@ class TestErrorExamples:
         }
 
 
+class TestHistoryResponses:
+    """The history route reads only the local history, so it has fewer errors."""
+
+    HISTORY_ERRORS = {"400": "INVALID_INPUT", "500": "INTERNAL_ERROR"}
+
+    def test_documents_only_the_statuses_it_can_return(self, schema):
+        responses = schema["paths"]["/weather/history"]["get"]["responses"]
+
+        assert set(responses) == {"200", "400", "500"}
+
+    @pytest.mark.parametrize("status_code", list(HISTORY_ERRORS))
+    def test_documents_errors_with_the_shared_error_body(self, schema, status_code):
+        response = schema["paths"]["/weather/history"]["get"]["responses"][status_code]
+
+        content = response["content"]["application/json"]["schema"]
+        assert content == {"$ref": "#/components/schemas/ErrorResponse"}
+
+    @pytest.mark.parametrize("status_code", list(HISTORY_ERRORS))
+    def test_examples_show_the_code_of_their_status(self, schema, status_code):
+        response = schema["paths"]["/weather/history"]["get"]["responses"][status_code]
+
+        examples = response["content"]["application/json"]["examples"]
+        codes = {example["value"]["error"]["code"] for example in examples.values()}
+        assert codes == {self.HISTORY_ERRORS[status_code]}
+
+    def test_describes_every_query_of_the_places_the_text_leads_to(self, schema):
+        # "lond" also brings what was asked as "London" once it found London: the
+        # search widens to the whole place, not only to the queries that match.
+        description = schema["paths"]["/weather/history"]["get"]["description"]
+
+        assert "every saved query of the places the text leads to" in description
+
+
 class TestForecastDays:
     """/weather/forecast documents the day range shared by every interface."""
 
