@@ -131,6 +131,18 @@ def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[s
     return [header, *rows]
 
 
+def _log_domain_error(exc: DomainError) -> None:
+    """Log a domain error, with its traceback when it becomes INTERNAL_ERROR."""
+    if error_code_for(exc) is ErrorCode.INTERNAL_ERROR:
+        # The user only gets the generic message: the traceback, with the
+        # chained cause, is what is left to find out what failed.
+        logger.error(
+            "Command failed with %s: %s", type(exc).__name__, exc, exc_info=exc
+        )
+    else:
+        logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
+
+
 def _fail(exc: Exception) -> NoReturn:
     click.echo(f"Error: {error_message_for(exc)}", err=True)
     raise click.exceptions.Exit(EXIT_CODES[error_code_for(exc)])
@@ -162,7 +174,7 @@ def now(container: Container | None, location: str, country_code: str | None) ->
             container = bootstrap()
         weather = asyncio.run(_get_weather(container, location, country_code))
     except DomainError as exc:
-        logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
+        _log_domain_error(exc)
         _fail(exc)
     except ConfigurationError as exc:
         # get_settings() has already logged what is wrong; a traceback adds nothing.
@@ -206,7 +218,7 @@ def forecast(
             container = bootstrap()
         result = asyncio.run(_get_forecast(container, location, days, country_code))
     except DomainError as exc:
-        logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
+        _log_domain_error(exc)
         _fail(exc)
     except ConfigurationError as exc:
         # get_settings() has already logged what is wrong; a traceback adds nothing.

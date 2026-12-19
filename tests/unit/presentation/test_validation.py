@@ -49,11 +49,14 @@ class TestNormalizeCountryCode:
 class TestNormalizeDays:
     """Rules for the number of forecast days."""
 
+    def test_ignores_surrounding_spaces_like_the_location(self):
+        assert normalize_days(" 5 ") == 5
+
     # int() accepts all of these, so each one would slip through as a valid number.
     @pytest.mark.parametrize(
         "days",
-        [" 5 ", "1_6", "+5", "٥"],
-        ids=["surrounding_spaces", "underscore", "plus_sign", "arabic_indic_digit"],
+        ["1_6", "+5", "٥"],
+        ids=["underscore", "plus_sign", "arabic_indic_digit"],
     )
     def test_rejects_anything_but_ascii_digits(self, days):
         with pytest.raises(InvalidInputError, match="must be an integer"):

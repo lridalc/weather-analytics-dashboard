@@ -58,20 +58,21 @@ def normalize_country_code(country_code: str) -> str:
 def normalize_days(days: str) -> int:
     """Return the number of forecast days as an integer.
 
-    Only ASCII digits are accepted: int() alone would also take spaces, underscores
-    ("1_6") and other scripts' digits. No more digits than MAX_FORECAST_DAYS has
-    are read, so int() never sees a number long enough to refuse with its own
-    message.
+    Surrounding spaces are ignored, as in the location. Only ASCII digits are
+    accepted: int() alone would also take underscores ("1_6"), a sign and other
+    scripts' digits. No more digits than MAX_FORECAST_DAYS has are read, so int()
+    never sees a number long enough to refuse with its own message.
 
     Raises:
         InvalidInputError: If it is not a whole number from MIN_FORECAST_DAYS to
-            MAX_FORECAST_DAYS.
+            MAX_FORECAST_DAYS once stripped.
     """
     message = f"must be an integer from {MIN_FORECAST_DAYS} to {MAX_FORECAST_DAYS}"
+    stripped = days.strip()
     max_digits = len(str(MAX_FORECAST_DAYS))
-    if not re.fullmatch(rf"[0-9]{{1,{max_digits}}}", days):
+    if not re.fullmatch(rf"[0-9]{{1,{max_digits}}}", stripped):
         raise InvalidInputError(message)
-    number = int(days)
+    number = int(stripped)
     if not MIN_FORECAST_DAYS <= number <= MAX_FORECAST_DAYS:
         raise InvalidInputError(message)
     return number
