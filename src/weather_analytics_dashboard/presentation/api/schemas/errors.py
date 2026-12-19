@@ -9,13 +9,9 @@ class ErrorDetail(BaseModel):
     """What went wrong: a stable code for programs and a message for people."""
 
     code: ErrorCode = Field(description="Stable error code.")
-    message: str = Field(
-        description="Message for the user.",
-        examples=[
-            "Location not found: Atlantiz. Try its English name or add a "
-            "country code (e.g., ES)."
-        ],
-    )
+    # No examples here: Swagger would show them under every status. Each route
+    # documents its own (see routes/weather.py).
+    message: str = Field(description="Message for the user.")
 
 
 class ErrorResponse(BaseModel):

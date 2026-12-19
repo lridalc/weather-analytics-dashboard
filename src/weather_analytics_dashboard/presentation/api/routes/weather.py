@@ -12,6 +12,18 @@ from weather_analytics_dashboard.config.constants import (
     MAX_LOCATION_LENGTH,
     MIN_FORECAST_DAYS,
 )
+from weather_analytics_dashboard.domain import (
+    LocationNotFoundError,
+    WeatherProviderInvalidRequestError,
+    WeatherProviderInvalidResponseError,
+    WeatherProviderRateLimitError,
+    WeatherProviderUnavailableError,
+)
+from weather_analytics_dashboard.presentation.errors import (
+    ErrorCode,
+    error_code_for,
+    error_message_for,
+)
 from weather_analytics_dashboard.presentation.validation import (
     normalize_country_code,
     normalize_days,
@@ -68,38 +80,78 @@ DaysQuery = Annotated[
 ]
 
 
+def _example(summary: str, code: ErrorCode, message: str) -> dict[str, Any]:
+    """An error body as /docs shows it."""
+    return {"summary": summary, "value": {"error": {"code": code, "message": message}}}
+
+
+# Built from the real mapping, so /docs cannot drift from what the API returns.
+def _domain_example(summary: str, exc: Exception) -> dict[str, Any]:
+    return _example(summary, error_code_for(exc), error_message_for(exc))
+
+
+# Same text as the 400 handler in error_handlers.py and the rules in validation.py.
+_INVALID_LOCATION = _example(
+    "Invalid location",
+    ErrorCode.INVALID_INPUT,
+    f"Invalid parameter 'location': must have 1 to {MAX_LOCATION_LENGTH} "
+    "characters, not counting surrounding spaces",
+)
+_INVALID_DAYS = _example(
+    "Invalid days",
+    ErrorCode.INVALID_INPUT,
+    f"Invalid parameter 'days': must be an integer from {MIN_FORECAST_DAYS} to "
+    f"{MAX_FORECAST_DAYS}",
+)
+
+
+def _error_response(description: str, *examples: dict[str, Any]) -> dict[str, Any]:
+    """A documented error: the shared body, with one example per code it can carry."""
+    return {
+        "model": ErrorResponse,
+        "description": description,
+        "content": {
+            "application/json": {
+                "examples": {example["summary"]: example for example in examples}
+            }
+        },
+    }
+
+
 # The errors this route really returns, so /docs shows them (see error_handlers.py).
 _ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
-    status.HTTP_400_BAD_REQUEST: {
-        "model": ErrorResponse,
-        "description": "Invalid location or country code (INVALID_INPUT).",
-    },
-    status.HTTP_404_NOT_FOUND: {
-        "model": ErrorResponse,
-        "description": "No place matches the location (LOCATION_NOT_FOUND).",
-    },
-    status.HTTP_500_INTERNAL_SERVER_ERROR: {
-        "model": ErrorResponse,
-        "description": "Unexpected error (INTERNAL_ERROR).",
-    },
-    status.HTTP_502_BAD_GATEWAY: {
-        "model": ErrorResponse,
-        "description": "The weather provider answered something unreadable "
-        "(EXTERNAL_API_ERROR).",
-    },
-    status.HTTP_503_SERVICE_UNAVAILABLE: {
-        "model": ErrorResponse,
-        "description": "The weather provider is down (EXTERNAL_API_ERROR) or "
-        "limiting requests (RATE_LIMITED).",
-    },
+    status.HTTP_400_BAD_REQUEST: _error_response(
+        "Invalid location or country code (INVALID_INPUT).", _INVALID_LOCATION
+    ),
+    status.HTTP_404_NOT_FOUND: _error_response(
+        "No place matches the location (LOCATION_NOT_FOUND).",
+        _domain_example("Location not found", LocationNotFoundError("Atlantiz")),
+    ),
+    status.HTTP_500_INTERNAL_SERVER_ERROR: _error_response(
+        "Unexpected error (INTERNAL_ERROR).",
+        _domain_example("Internal error", WeatherProviderInvalidRequestError()),
+    ),
+    status.HTTP_502_BAD_GATEWAY: _error_response(
+        "The weather provider answered something unreadable (EXTERNAL_API_ERROR).",
+        _domain_example(
+            "Unreadable provider answer", WeatherProviderInvalidResponseError()
+        ),
+    ),
+    status.HTTP_503_SERVICE_UNAVAILABLE: _error_response(
+        "The weather provider is down (EXTERNAL_API_ERROR) or limiting requests "
+        "(RATE_LIMITED).",
+        _domain_example("Provider down", WeatherProviderUnavailableError()),
+        _domain_example("Provider rate limit", WeatherProviderRateLimitError()),
+    ),
 }
 # The forecast also rejects the number of days.
 _FORECAST_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     **_ERROR_RESPONSES,
-    status.HTTP_400_BAD_REQUEST: {
-        "model": ErrorResponse,
-        "description": "Invalid location, country code or days (INVALID_INPUT).",
-    },
+    status.HTTP_400_BAD_REQUEST: _error_response(
+        "Invalid location, country code or days (INVALID_INPUT).",
+        _INVALID_LOCATION,
+        _INVALID_DAYS,
+    ),
 }
 
 

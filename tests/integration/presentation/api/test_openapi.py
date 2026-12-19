@@ -40,6 +40,49 @@ class TestWeatherResponses:
 
         assert "days" in response["description"]
 
+
+class TestErrorExamples:
+    """Each documented error shows examples with its own code and message."""
+
+    EXPECTED_CODES = {
+        "400": {"INVALID_INPUT"},
+        "404": {"LOCATION_NOT_FOUND"},
+        "500": {"INTERNAL_ERROR"},
+        "502": {"EXTERNAL_API_ERROR"},
+        "503": {"EXTERNAL_API_ERROR", "RATE_LIMITED"},
+    }
+
+    @staticmethod
+    def _errors(schema, path, status_code):
+        response = schema["paths"][path]["get"]["responses"][status_code]
+        examples = response["content"]["application/json"].get("examples", {})
+        return [example["value"]["error"] for example in examples.values()]
+
+    @pytest.mark.parametrize("status_code", list(EXPECTED_CODES))
+    @pytest.mark.parametrize("path", WEATHER_PATHS)
+    def test_examples_show_the_codes_of_their_status(self, schema, path, status_code):
+        errors = self._errors(schema, path, status_code)
+
+        assert {error["code"] for error in errors} == self.EXPECTED_CODES[status_code]
+
+    @pytest.mark.parametrize("status_code", list(EXPECTED_CODES))
+    @pytest.mark.parametrize("path", WEATHER_PATHS)
+    def test_only_the_404_example_says_location_not_found(
+        self, schema, path, status_code
+    ):
+        errors = self._errors(schema, path, status_code)
+
+        says_not_found = [
+            error["message"].startswith("Location not found") for error in errors
+        ]
+        assert says_not_found
+        assert all(says_not_found) is (status_code == "404")
+
+    def test_forecast_invalid_input_example_mentions_days(self, schema):
+        errors = self._errors(schema, "/weather/forecast", "400")
+
+        assert any("'days'" in error["message"] for error in errors)
+
     def test_lists_every_error_code_in_the_error_body(self, schema):
         detail = schema["components"]["schemas"]["ErrorDetail"]
         codes = schema["components"]["schemas"]["ErrorCode"]["enum"]
