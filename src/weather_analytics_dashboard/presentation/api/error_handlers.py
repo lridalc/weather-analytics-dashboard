@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from weather_analytics_dashboard.domain import (
     DomainError,
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
@@ -61,7 +62,18 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         """Return the status, code and message of a domain exception."""
         code = error_code_for(exc)
-        if code is ErrorCode.INTERNAL_ERROR:
+        if isinstance(exc, HistoryStorageError):
+            # Its root cause, on one line, already says what to fix; the traceback
+            # through the database library is left for DEBUG.
+            cause = exc.root_cause
+            logger.error(
+                "Request failed with %s: %s: %s",
+                type(exc).__name__,
+                type(cause).__name__,
+                cause,
+            )
+            logger.debug("Traceback of the history storage error", exc_info=exc)
+        elif code is ErrorCode.INTERNAL_ERROR:
             # The user only gets the generic message: the traceback, with the
             # chained cause, is what is left to find out what failed.
             logger.error(
