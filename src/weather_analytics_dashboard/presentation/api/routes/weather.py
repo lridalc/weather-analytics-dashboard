@@ -10,6 +10,7 @@ from pydantic_core import PydanticCustomError
 from weather_analytics_dashboard.config.constants import (
     DEFAULT_FORECAST_DAYS,
     MAX_FORECAST_DAYS,
+    MAX_HISTORY_ENTRIES_PER_PLACE,
     MAX_LOCATION_LENGTH,
     MIN_FORECAST_DAYS,
 )
@@ -263,7 +264,8 @@ async def get_forecast_weather(
     responses=_HISTORY_ERROR_RESPONSES,
     summary="Query history",
     description="Returns every saved query of the places the text leads to (by a text "
-    "they were asked with or by their name, ignoring case), up to 10 per place, "
+    "they were asked with or by their name, ignoring case), up to "
+    f"{MAX_HISTORY_ENTRIES_PER_PLACE} per place, "
     "grouped by place: the one asked about most recently first and each place's "
     "queries most recent first. It never calls the weather provider.",
 )
