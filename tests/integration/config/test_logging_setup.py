@@ -99,7 +99,7 @@ class TestIdempotency:
 class TestThirdPartyLoggers:
     """Noisy library loggers are raised to WARNING; uvicorn's access log is not."""
 
-    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore", "urllib3"])
+    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore"])
     def test_external_loggers_are_silenced(self, settings, logger_name):
         """External noisy libraries should be set to WARNING or higher."""
         setup_logging(settings)

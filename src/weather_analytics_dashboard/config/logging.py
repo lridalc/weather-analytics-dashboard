@@ -6,6 +6,8 @@ import sys
 from .constants import LOG_FORMAT
 from .settings import Settings
 
+logger = logging.getLogger(__name__)
+
 
 def setup_logging(settings: Settings) -> None:
     """Configure application logging.
@@ -14,7 +16,7 @@ def setup_logging(settings: Settings) -> None:
     In dev/prod, we force configuration to ensure consistent logging setup.
 
     Args:
-        settings: Settings instance to use settings.log_level.
+        settings: Settings whose log_level and environment are used.
     """
     level = settings.log_level
 
@@ -34,8 +36,6 @@ def setup_logging(settings: Settings) -> None:
     # Set third-party loggers to WARNING to reduce noise
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
 
     # Log startup information
-    logger = logging.getLogger(__name__)
     logger.info("Logging configured with level: %s", level)

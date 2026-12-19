@@ -24,6 +24,8 @@ from .constants import (
 )
 from .exceptions import ConfigurationError
 
+logger = logging.getLogger(__name__)
+
 
 class Settings(BaseSettings):
     """Weather Analytics Dashboard configuration settings.
@@ -60,7 +62,7 @@ class Settings(BaseSettings):
     # Rate limiting
     rate_limit_rpm: int = Field(
         default=DEFAULT_RATE_LIMIT_RPM,
-        title="Rate limit requests",
+        title="Rate limit RPM",
         description="Max requests per minute",
         ge=1,
     )
@@ -107,7 +109,7 @@ class Settings(BaseSettings):
 
     retry_initial_wait_seconds: int = Field(
         default=DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
-        title="Retry wait seconds",
+        title="Retry initial wait seconds",
         description=(
             "Initial wait time between retries in seconds (exponential backoff, 0 for "
             "no delay)"
@@ -139,10 +141,8 @@ def get_settings() -> Settings:
     Raises:
         ConfigurationError: If required settings are missing or invalid.
     """
-    logger = logging.getLogger(__name__)
-
     try:
-        return Settings()  # type: ignore[call-arg]
+        return Settings()
     except ValidationError as e:
         # setup_logging() needs valid settings, so the fatal error gets its own
         # minimal configuration
