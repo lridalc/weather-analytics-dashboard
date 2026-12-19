@@ -9,8 +9,58 @@ from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 from weather_analytics_dashboard.config import Settings, get_settings
+from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
+from weather_analytics_dashboard.domain import HistoryEntry, HistoryRepositoryPort
 from weather_analytics_dashboard.presentation.api.app import create_app
 from weather_analytics_dashboard.presentation.cli.main import cli
+
+
+class FakeHistoryRepository:
+    """Fake of HistoryRepositoryPort that keeps the entries in a list.
+
+    The port has state (what is saved is read back), so tests use this fake and
+    not a mock. The contract tests check that it behaves like the real ones.
+    """
+
+    def __init__(self) -> None:
+        self._entries: list[HistoryEntry] = []
+
+    async def save(self, entry: HistoryEntry) -> None:
+        self._entries.append(entry)
+        # Saved last first, as in get_last, so a tie keeps the one saved last.
+        same_place = sorted(
+            (
+                e
+                for e in reversed(self._entries)
+                if e.result.resolved_location == entry.result.resolved_location
+            ),
+            key=lambda e: e.queried_at,
+            reverse=True,
+        )
+        for dropped in same_place[MAX_HISTORY_ENTRIES_PER_PLACE:]:
+            self._entries.remove(dropped)
+
+    async def get_last(
+        self, location: str, country_code: str | None = None
+    ) -> tuple[HistoryEntry, ...]:
+        text = location.casefold()
+        places = {
+            entry.result.resolved_location
+            for entry in self._entries
+            if text
+            in (
+                entry.result.location.casefold(),
+                entry.result.resolved_location.name.casefold(),
+            )
+        }
+        if country_code is not None:
+            places = {place for place in places if place.country_code == country_code}
+        # Saved last first, so that sorted(), which is stable, keeps that order
+        # among entries with the same queried_at.
+        found = [
+            e for e in reversed(self._entries) if e.result.resolved_location in places
+        ]
+        return tuple(sorted(found, key=lambda e: e.queried_at, reverse=True))
 
 
 @pytest.fixture(scope="session")
@@ -160,3 +210,12 @@ def settings(request, isolated_settings):
         rate_limit_rpm=100,
         log_level="DEBUG",
     )
+
+
+@pytest.fixture
+def in_memory_history_repository() -> HistoryRepositoryPort:
+    """A fresh in-memory history repository.
+
+    Typed as the port so mypy checks that the fake still fits it.
+    """
+    return FakeHistoryRepository()

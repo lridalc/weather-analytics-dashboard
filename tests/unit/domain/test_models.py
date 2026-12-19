@@ -8,6 +8,7 @@ import pytest
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     ForecastData,
+    HistoryEntry,
     ResolvedLocation,
     WeatherData,
 )
@@ -28,6 +29,7 @@ WEATHER = WeatherData(
 FORECAST = ForecastData(
     location="Lond", resolved_location=PLACE, daily_forecasts=(DAY,)
 )
+ENTRY = HistoryEntry(queried_at=datetime(2026, 12, 18, 9, tzinfo=UTC), result=WEATHER)
 
 
 class TestImmutability:
@@ -40,8 +42,15 @@ class TestImmutability:
             (DAY, "min_temperature"),
             (WEATHER, "temperature"),
             (FORECAST, "location"),
+            (ENTRY, "queried_at"),
         ],
-        ids=["ResolvedLocation", "DailyForecast", "WeatherData", "ForecastData"],
+        ids=[
+            "ResolvedLocation",
+            "DailyForecast",
+            "WeatherData",
+            "ForecastData",
+            "HistoryEntry",
+        ],
     )
     def test_attributes_cannot_be_reassigned(self, model, attribute):
         with pytest.raises(FrozenInstanceError):
@@ -49,8 +58,14 @@ class TestImmutability:
 
     @pytest.mark.parametrize(
         "model",
-        [PLACE, DAY, WEATHER, FORECAST],
-        ids=["ResolvedLocation", "DailyForecast", "WeatherData", "ForecastData"],
+        [PLACE, DAY, WEATHER, FORECAST, ENTRY],
+        ids=[
+            "ResolvedLocation",
+            "DailyForecast",
+            "WeatherData",
+            "ForecastData",
+            "HistoryEntry",
+        ],
     )
     def test_attributes_cannot_be_added(self, model):
         with pytest.raises((AttributeError, TypeError)):

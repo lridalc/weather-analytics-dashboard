@@ -77,6 +77,7 @@ Each ADR follows this structure:
 | ADR-028 | Error Handling | Error mapping location           | Presentation layer                 | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | ADR-029 | External       | Daily forecast                   | Local days, 1-16 range             | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
 | ADR-030 | External       | Forecast days without data       | Trailing empty days left out       | [🔗](#adr-030-forecast-days-without-data-left-out) |
+| ADR-031 | Data           | History search and retention     | By place found, 10 per place       | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
 
 ---
 
@@ -1427,7 +1428,7 @@ If users need non-English input or output (a configurable query language), or a 
 
 ### Status
 
-Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code).
+Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code). Amended by [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (history storage errors).
 
 ### Context
 
@@ -1582,6 +1583,57 @@ If users need to know that a day was dropped, or if a provider marks missing val
 
 ---
 
+## ADR-031: History: Entries, Search by Place Found and Retention per Place
+
+### Status
+
+Accepted. Amends [ADR-028](#adr-028-error-mapping-in-the-presentation-layer) (one more domain exception to map). Builds on [ADR-011](#adr-011-database-access-repository-pattern): the repository interface returns domain entities.
+
+### Context
+
+The scope asks for the last 10 queries of a location, with at most 10 kept per location. But one place is asked for in different ways ("lond", "London", "Londres"), and two places can share a name (London in England and London in Ontario). A history keyed by the text typed would split one place into several histories. Looking the place up in the geocoding service first would add a network call to read a local table.
+
+### Decision
+
+- **Entry:** `HistoryEntry` holds when the query was made (`queried_at`, in UTC) and what it returned (`result`, a `WeatherData` or a `ForecastData`). The location as requested and the place found are already in the result, so the entry does not repeat them and cannot contradict them. The kind of query is the kind of result, and forecasts are kept as well as current weather
+- **Search:** `get_last(location, country_code=None)` matches the text, ignoring case as `str.casefold()` does ("ZÜRICH" equals "Zürich" and "ß" equals "ss"), with the location as requested or with the name of the place found. Every repository folds the texts with `casefold()` in Python, not with the case rules of its database, so all of them match the same texts. It then returns every entry of the places that matched, most recent first; of two entries with the same `queried_at`, the one saved last comes first. So "lond" also brings what was asked as "london" if "lond" once found London, and a place "lond" never found is left out. A `country_code` keeps only the places of that country. When nothing matches the result is empty, not an error. The geocoding service is not called
+- **Retention:** at most 10 entries per place found (name, region and country code), not per text typed. Saving one more drops the oldest by `queried_at`, even if it is the entry just saved, and of two entries with the same `queried_at` the one saved first is the older
+- **Errors:** `HistoryStorageError` is a domain error, not a provider error, and the infrastructure raises it when the history cannot be saved or read
+  - **Reading** (`get_last`): it maps to `INTERNAL_ERROR` (500 in the API, exit code 1 in the CLI) with the generic message, and the details go only to the logs
+  - **Saving after a successful query:** the query still succeeds. The service logs the failure and returns the weather with a notice that it was not saved, so the user knows why it will be missing from the history. The history never takes down the main query
+
+### Rationale
+
+- The history of a place is everything asked about it, however it was typed: the user expects "London" to show what "lond" found
+- Comparing text with names already stored needs no network call, and the domain keeps treating the location as opaque text
+- Matching also the text as requested covers names the provider spells differently ("Londres", "Atlantis, Maryland"), which would never equal the resolved name
+- Widening by place, not by name, keeps the two Londons apart unless the text led to both
+- Counting the limit per place keeps one busy place from pushing out the entries of another
+- Dropping by `queried_at` matches the order the entries are returned in: what is dropped is what would be listed last
+- Breaking ties by the order saved fixes that order in the contract, so it never depends on how a database sorts equal values
+- Repeating the location inside the entry would allow an entry whose location and result disagree
+- A failure in a secondary feature should not hide a result the user already has
+
+### Consequences
+
+**Positive:**
+
+- One history per place, however it was asked for, with no network call to read it
+- The same contract fits any repository: the in-memory fake and the SQLite one run the same tests
+- A storage failure never reaches the user with its details
+
+**Negative:**
+
+- A text only finds a place if it was used to ask for it, or if it equals the name the provider gave: "Londres" shows nothing if London was only asked for as "London"
+- A query can return more than 10 entries when the text leads to several places
+- Reading the location of an entry goes through its result (`entry.result.location`)
+
+### When to Revisit
+
+If users look for places by names that were never asked for (then aliases or a places table), or if the history grows beyond what a scan per query can serve.
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1665,3 +1717,5 @@ If users need to know that a day was dropped, or if a provider marks missing val
 | 2026-11-29 | ADR-028 | Error mapping in the presentation layer           | Accepted   | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |
 | 2026-11-29 | ADR-004 | Layered error strategy, no internal codes exposed | Amended    | [🔗](#adr-004-error-handling-strategy-layered-with-mapping) |
 | 2026-12-06 | ADR-029 | Local days, two-part model, 1-16 days             | Accepted   | [🔗](#adr-029-daily-forecast-local-days-two-part-model-and-day-range) |
+| 2026-12-18 | ADR-031 | History search by place found, 10 per place       | Accepted   | [🔗](#adr-031-history-entries-search-by-place-found-and-retention-per-place) |
+| 2026-12-18 | ADR-028 | Error mapping in the presentation layer           | Amended    | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |

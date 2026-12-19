@@ -438,7 +438,7 @@ git merge --no-ff feat/4-weather-history-domain-contracts -m "feat: merge histor
 | :----: | ---------------------------------------------------------------------- |
 | 1      | `test(infra): add sqlite history repository tests`                     |
 | 2      | `feat(infra): implement sqlite history repository with aiosqlite`      |
-| 3      | `feat(infra): add FIFO eviction (max 10 entries per location)`             |
+| 3      | `feat(infra): add FIFO eviction (max 10 entries per place found)`      |
 | 4      | `chore(bootstrap): wire sqlite repository dependencies into container` |
 
 **Merge to develop:**

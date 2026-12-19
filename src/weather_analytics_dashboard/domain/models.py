@@ -76,3 +76,20 @@ class ForecastData:
     location: str
     resolved_location: ResolvedLocation
     daily_forecasts: tuple[DailyForecast, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryEntry:
+    """One successful query, as kept in the history.
+
+    The result already holds the location as requested and the place found for it,
+    so they are not repeated here.
+
+    Attributes:
+        queried_at: When the query was made, in UTC. It is not the time of the
+            data, which is the provider's.
+        result: What the query returned: the current weather or a forecast.
+    """
+
+    queried_at: datetime
+    result: WeatherData | ForecastData

@@ -7,6 +7,7 @@ about HTTP, exit codes or HTML: each interface renders the result its own way.
 from enum import StrEnum
 
 from weather_analytics_dashboard.domain import (
+    HistoryStorageError,
     LocationNotFoundError,
     WeatherProviderInvalidRequestError,
     WeatherProviderInvalidResponseError,
@@ -33,6 +34,7 @@ ERROR_CODES: dict[type[Exception], ErrorCode] = {
     WeatherProviderUnavailableError: ErrorCode.EXTERNAL_API_ERROR,
     WeatherProviderInvalidResponseError: ErrorCode.EXTERNAL_API_ERROR,
     WeatherProviderInvalidRequestError: ErrorCode.INTERNAL_ERROR,
+    HistoryStorageError: ErrorCode.INTERNAL_ERROR,
 }
 
 

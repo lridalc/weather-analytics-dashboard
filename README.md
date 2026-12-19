@@ -126,9 +126,9 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### History System (Vertical Slice #3)
 
-- [ ] History domain contracts (port + models)
+- [x] History domain contracts (port + models)
 - [ ] SQLite repository with aiosqlite
-- [ ] FIFO eviction (max 10 entries per location)
+- [ ] FIFO eviction (max 10 entries per place found)
 - [ ] History retrieval service
 - [ ] Automatic query persistence on current
 - [ ] `/weather/history` endpoint with error mapping
@@ -278,7 +278,7 @@ From a user perspective, both contribute to performance optimization.
 ### 📜 Query History
 
 - SQLite persistence
-- Last 10 queries per location
+- Last 10 queries per place found
 - FIFO eviction
 - Survives restarts
 
