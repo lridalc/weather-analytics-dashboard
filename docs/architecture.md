@@ -249,7 +249,7 @@ User → API/CLI/Web → Application → WeatherProvider → (Decorator Cache) �
 
 The two weather services save every query that succeeds to the history, after the provider returns; a query the provider fails is not saved. They return the result together with whether it was saved, so each interface can tell the user, and the domain models stay as they are. The time saved is when the user asked: the services read it from a clock passed in at start up, just before calling the provider, so tests can fix it without touching the system clock.
 
-The history service returns the entries that match a location as one list, most recent first, with current weather and forecasts mixed. Grouping them by place is left to each interface.
+The history service returns the entries that match a location as one list, most recent first, with current weather and forecasts mixed. Grouping them by place is a presentation concern, done in one module shared by the three interfaces, like the input rules: the entries of each place found go together, and the place asked about most recently comes first. The grouping sorts nothing, so it keeps the order the service gives. The API returns one block per place, with each entry marked as a current weather or a forecast query.
 
 ---
 

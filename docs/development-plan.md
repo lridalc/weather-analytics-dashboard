@@ -473,8 +473,8 @@ git merge --no-ff feat/4-weather-history-application -m "feat: merge history app
 | :----: | ---------------------------------------------------------------- |
 | 1      | `test(api): add failing tests for GET /weather/history endpoint` |
 | 2      | `feat(api): implement GET /weather/history endpoint`             |
-| 3      | `feat(api): add history-specific error mapping`                  |
-| 4      | `chore(bootstrap): wire history endpoint dependencies`           |
+
+The error mapping and the wiring need no commits of their own: history storage errors have been mapped since 11.1 and the error handlers are global ([ADR-028](decisions.md#adr-028-error-mapping-in-the-presentation-layer)), and the container has built the history use case since 11.3, so commit 2 adds only the FastAPI dependency that reads it.
 
 **Merge to develop:**
 ```bash

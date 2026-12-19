@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
+    GetQueryHistoryService,
 )
 
 
@@ -26,10 +27,21 @@ def get_forecast_weather_service(request: Request) -> GetForecastWeatherService:
     )
 
 
+def get_query_history_service(request: Request) -> GetQueryHistoryService:
+    """Get the query history use case from state-based container."""
+    return cast(
+        GetQueryHistoryService,
+        request.app.state.container.get_query_history_service,
+    )
+
+
 # Type aliases for cleaner FastAPI dependency declarations
 CurrentWeatherServiceDep = Annotated[
     GetCurrentWeatherService, Depends(get_current_weather_service)
 ]
 ForecastWeatherServiceDep = Annotated[
     GetForecastWeatherService, Depends(get_forecast_weather_service)
+]
+QueryHistoryServiceDep = Annotated[
+    GetQueryHistoryService, Depends(get_query_history_service)
 ]

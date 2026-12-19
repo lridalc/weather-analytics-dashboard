@@ -131,7 +131,7 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 - [x] FIFO eviction (max 10 entries per place found)
 - [x] History retrieval service
 - [x] Automatic query persistence (current weather and forecast)
-- [ ] `/weather/history` endpoint with error mapping
+- [x] `/weather/history` endpoint with error mapping
 - [ ] CLI: `weather history <location>`
 
 ---
@@ -189,12 +189,12 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 ### 🌍 REST API
 
-| Endpoint            | Description         |
-| ------------------- | ------------------- |
-| `/weather/current`  | Current temperature |
-| `/weather/forecast` | Multi-day forecast  |
-| `/weather/history`  | Last 10 queries     |
-| `/health`           | Service health      |
+| Endpoint            | Description                     |
+| ------------------- | ------------------------------- |
+| `/weather/current`  | Current temperature             |
+| `/weather/forecast` | Multi-day forecast              |
+| `/weather/history`  | Last 10 queries per place found |
+| `/health`           | Service health                  |
 
 ✔ Automatic OpenAPI docs at `/docs`
 
@@ -496,13 +496,40 @@ GET /weather/forecast?location=London&country_code=GB&days=2
 GET /weather/history?location=London
 ```
 
+Returns every saved query of the places the text leads to, by a text they were asked with or by their name, ignoring case: once `lond` has found London, `location=lond` also brings what was asked as `London`. The queries come grouped by place found: the place asked about most recently comes first, with its last 10 queries, most recent first. `query_type` says whether an entry is a `current` or a `forecast` query, and so which fields it has; `queried_at` is when the query was made and `timestamp` when the provider collected the data. With no history, `places` is empty. `country_code` keeps only the places of that country. The endpoint never calls the weather provider, so its only errors are `INVALID_INPUT` (400) and `INTERNAL_ERROR` (500).
+
 ```json
 {
   "location": "London",
-  "history": [
+  "places": [
     {
-      "timestamp": "2026-04-08T12:00:00Z",
-      "temperature": 18.5
+      "resolved_location": {
+        "name": "London",
+        "region": "England",
+        "country_code": "GB"
+      },
+      "entries": [
+        {
+          "query_type": "forecast",
+          "queried_at": "2026-04-08T12:05:00Z",
+          "location": "London",
+          "daily_forecasts": [
+            {
+              "date": "2026-04-08",
+              "min_temperature": 12.1,
+              "max_temperature": 19.3,
+              "avg_temperature": 15.7
+            }
+          ]
+        },
+        {
+          "query_type": "current",
+          "queried_at": "2026-04-08T12:00:00Z",
+          "location": "london",
+          "temperature": 18.5,
+          "timestamp": "2026-04-08T12:00:00Z"
+        }
+      ]
     }
   ]
 }
