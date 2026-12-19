@@ -59,10 +59,10 @@ class GetForecastWeatherService:
             query.
 
         Raises:
-            WeatherProviderUnavailableError: If the provider is temporarily unavailable.
-            WeatherProviderRateLimitError: If the rate limit is exceeded.
-            WeatherProviderInvalidRequestError: If the request is malformed.
-            WeatherProviderInvalidResponseError: If the response cannot be understood.
+            ProviderUnavailableError: If the provider is temporarily unavailable.
+            ProviderRateLimitError: If the rate limit is exceeded.
+            ProviderInvalidRequestError: If the request is malformed.
+            ProviderInvalidResponseError: If the response cannot be understood.
             LocationNotFoundError: If the location cannot be resolved.
         """
         logger.info(

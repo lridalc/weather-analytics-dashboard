@@ -19,10 +19,10 @@ from weather_analytics_dashboard.domain import (
     HistoryEntry,
     HistoryStorageError,
     LocationNotFoundError,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
 )
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
@@ -160,19 +160,17 @@ _ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     ),
     status.HTTP_500_INTERNAL_SERVER_ERROR: _error_response(
         "Unexpected error (INTERNAL_ERROR).",
-        _domain_example("Internal error", WeatherProviderInvalidRequestError()),
+        _domain_example("Internal error", ProviderInvalidRequestError()),
     ),
     status.HTTP_502_BAD_GATEWAY: _error_response(
         "The weather provider answered something unreadable (EXTERNAL_API_ERROR).",
-        _domain_example(
-            "Unreadable provider answer", WeatherProviderInvalidResponseError()
-        ),
+        _domain_example("Unreadable provider answer", ProviderInvalidResponseError()),
     ),
     status.HTTP_503_SERVICE_UNAVAILABLE: _error_response(
         "The weather provider is down (EXTERNAL_API_ERROR) or limiting requests "
         "(RATE_LIMITED).",
-        _domain_example("Provider down", WeatherProviderUnavailableError()),
-        _domain_example("Provider rate limit", WeatherProviderRateLimitError()),
+        _domain_example("Provider down", ProviderUnavailableError()),
+        _domain_example("Provider rate limit", ProviderRateLimitError()),
     ),
 }
 # The forecast also rejects the number of days.

@@ -16,11 +16,11 @@ from freezegun import freeze_time
 
 from weather_analytics_dashboard.domain import (
     LocationNotFoundError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
     ResolvedLocation,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 from weather_analytics_dashboard.infrastructure.geocoding import (
     Coordinates,
@@ -235,30 +235,30 @@ class TestErrorTranslation:
     async def test_rate_limit_response_raises_rate_limit_error(
         self, service, httpx_mock
     ):
-        """Service should translate HTTP 429 to WeatherProviderRateLimitError."""
+        """Service should translate HTTP 429 to ProviderRateLimitError."""
         add_location(httpx_mock, "Madrid", status_code=429)
 
-        with pytest.raises(WeatherProviderRateLimitError):
+        with pytest.raises(ProviderRateLimitError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize("status_code", [400, 401, 404])
     async def test_client_error_raises_invalid_request_error(
         self, service, httpx_mock, status_code
     ):
-        """Service should translate other 4xx to WeatherProviderInvalidRequestError."""
+        """Service should translate other 4xx to ProviderInvalidRequestError."""
         add_location(httpx_mock, "Madrid", status_code=status_code)
 
-        with pytest.raises(WeatherProviderInvalidRequestError):
+        with pytest.raises(ProviderInvalidRequestError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize("status_code", [500, 503])
     async def test_server_error_raises_unavailable_error(
         self, service, httpx_mock, status_code
     ):
-        """Service should translate 5xx to WeatherProviderUnavailableError."""
+        """Service should translate 5xx to ProviderUnavailableError."""
         add_location(httpx_mock, "Madrid", status_code=status_code)
 
-        with pytest.raises(WeatherProviderUnavailableError):
+        with pytest.raises(ProviderUnavailableError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize("status_code", [301, 302])
@@ -270,7 +270,7 @@ class TestErrorTranslation:
             httpx_mock, "Madrid", status_code=status_code, json=MADRID_RESPONSE
         )
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize(
@@ -288,7 +288,7 @@ class TestErrorTranslation:
         """Service should fail on the first attempt: retries arrive in v0.5.0."""
         httpx_mock.add_exception(transport_error, url=search_url("Madrid"))
 
-        with pytest.raises(WeatherProviderUnavailableError):
+        with pytest.raises(ProviderUnavailableError):
             await service.resolve("Madrid")
 
         assert len(httpx_mock.get_requests()) == 1
@@ -308,7 +308,7 @@ class TestMalformedResponse:
         """Service should reject a successful response that is not JSON."""
         add_location(httpx_mock, "Madrid", content=body)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
     async def test_undecodable_body_raises_invalid_response_error(
@@ -319,7 +319,7 @@ class TestMalformedResponse:
             httpx_mock, "Madrid", headers={"Content-Encoding": "gzip"}, content=b"{}"
         )
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize(
@@ -355,7 +355,7 @@ class TestMalformedResponse:
         """Service should reject JSON that lacks usable coordinates."""
         add_location(httpx_mock, "Madrid", json=payload)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
     @pytest.mark.parametrize(
@@ -373,7 +373,7 @@ class TestMalformedResponse:
         """Service should reject NaN and infinities, which Python's JSON accepts."""
         add_location(httpx_mock, "Madrid", content=body)
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
 
@@ -415,7 +415,7 @@ class TestMalformedResolvedLocation:
             json={"results": [{"latitude": 40.4, "longitude": -3.7, **fields}]},
         )
 
-        with pytest.raises(WeatherProviderInvalidResponseError):
+        with pytest.raises(ProviderInvalidResponseError):
             await service.resolve("Madrid")
 
 
@@ -620,7 +620,7 @@ class TestCache:
         add_location(httpx_mock, "Madrid", status_code=503)
         add_location(httpx_mock, "Madrid")
 
-        with pytest.raises(WeatherProviderUnavailableError):
+        with pytest.raises(ProviderUnavailableError):
             await service.resolve("Madrid")
 
         assert (await service.resolve("Madrid")).coordinates == MADRID_COORDINATES

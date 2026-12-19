@@ -90,7 +90,7 @@ def bootstrap(settings: Settings | None = None) -> Container:
     logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
-    # No retries until v0.5.0: a failed call raises WeatherProviderUnavailableError.
+    # No retries until v0.5.0: a failed call raises ProviderUnavailableError.
     # Redirects are not followed: adapters treat 3xx as an invalid response.
     http_client = httpx.AsyncClient(
         timeout=settings.request_timeout_seconds,

@@ -8,16 +8,19 @@ class DomainError(Exception):
     """
 
 
-class WeatherProviderError(DomainError):
-    """Base class for weather provider related errors.
+class ProviderError(DomainError):
+    """Base class for errors of the data provider, in any of its APIs.
+
+    One family for the weather and the geocoding APIs: the domain only sees the
+    provider, and the geocoding is a step inside it.
 
     Infrastructure adapters should raise specific subclasses for this exception when
     internal API calls fail.
     """
 
 
-class WeatherProviderUnavailableError(WeatherProviderError):
-    """Raised when the weather provider is temporarily unavailable.
+class ProviderUnavailableError(ProviderError):
+    """Raised when the provider is temporarily unavailable.
 
     This includes network timeouts, 5xx responses, and retry exhaustion.
     Infrastructure adapters should raise this after retries are exhausted.
@@ -32,8 +35,8 @@ class WeatherProviderUnavailableError(WeatherProviderError):
         super().__init__(details)
 
 
-class WeatherProviderRateLimitError(WeatherProviderError):
-    """Raised when the weather provider rate limit has been exceeded."""
+class ProviderRateLimitError(ProviderError):
+    """Raised when the provider rate limit has been exceeded."""
 
     def __init__(self, details: str = "Rate limit exceeded") -> None:
         """Initialize the error.
@@ -44,8 +47,8 @@ class WeatherProviderRateLimitError(WeatherProviderError):
         super().__init__(details)
 
 
-class WeatherProviderInvalidRequestError(WeatherProviderError):
-    """Raised when the request to the weather provider is malformed.
+class ProviderInvalidRequestError(ProviderError):
+    """Raised when the request to the provider is malformed.
 
     This includes 4xx errors other than location not found (e.g., unsupported or
     missing parameters). Unlike provider unavailable, retrying will not help.
@@ -60,7 +63,7 @@ class WeatherProviderInvalidRequestError(WeatherProviderError):
         super().__init__(details)
 
 
-class WeatherProviderInvalidResponseError(WeatherProviderError):
+class ProviderInvalidResponseError(ProviderError):
     """Raised when the provider response cannot be understood.
 
     This includes non-JSON bodies and payloads without the expected fields. It may
@@ -76,7 +79,7 @@ class WeatherProviderInvalidResponseError(WeatherProviderError):
         super().__init__(details)
 
 
-class LocationNotFoundError(WeatherProviderError):
+class LocationNotFoundError(ProviderError):
     """Raised when a location was not found.
 
     This is a domain exception. Infrastructure adapters should catch provider-specific
@@ -97,7 +100,7 @@ class HistoryStorageError(DomainError):
     """Raised when the history cannot be saved or read.
 
     Infrastructure adapters should wrap the errors of their storage in this one.
-    It is not a provider error: no weather provider is involved, and retrying the
+    It is not a provider error: no provider is involved, and retrying the
     provider would not help.
     """
 

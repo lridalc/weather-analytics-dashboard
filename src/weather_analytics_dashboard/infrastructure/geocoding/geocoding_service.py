@@ -7,11 +7,11 @@ import httpx
 
 from weather_analytics_dashboard.domain import (
     LocationNotFoundError,
+    ProviderInvalidRequestError,
+    ProviderInvalidResponseError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
     ResolvedLocation,
-    WeatherProviderInvalidRequestError,
-    WeatherProviderInvalidResponseError,
-    WeatherProviderRateLimitError,
-    WeatherProviderUnavailableError,
 )
 
 
@@ -101,12 +101,12 @@ class GeocodingService:
 
         Raises:
             LocationNotFoundError: If the API finds no match for the location.
-            WeatherProviderRateLimitError: If the API answers HTTP 429.
-            WeatherProviderInvalidRequestError: If the API answers any other 4xx.
-            WeatherProviderUnavailableError: If the API answers 5xx or the request
+            ProviderRateLimitError: If the API answers HTTP 429.
+            ProviderInvalidRequestError: If the API answers any other 4xx.
+            ProviderUnavailableError: If the API answers 5xx or the request
                 fails at the network level (timeout, refused connection). There is
                 a single attempt: retries arrive in v0.5.0.
-            WeatherProviderInvalidResponseError: If the API answers 1xx or 3xx, or
+            ProviderInvalidResponseError: If the API answers 1xx or 3xx, or
                 a body without usable coordinates or name (undecodable, not JSON,
                 unexpected shape), or a region or country code that is not text.
         """
@@ -155,11 +155,11 @@ class GeocodingService:
         try:
             response = await self._http_client.get(self._search_url, params=params)
         except httpx.TransportError as error:
-            raise WeatherProviderUnavailableError(
+            raise ProviderUnavailableError(
                 f"Geocoding API unreachable: {type(error).__name__}"
             ) from error
         except httpx.DecodingError as error:  # a RequestError, not a TransportError
-            raise WeatherProviderInvalidResponseError(
+            raise ProviderInvalidResponseError(
                 f"Geocoding API returned an undecodable body: {type(error).__name__}"
             ) from error
 
@@ -170,17 +170,17 @@ class GeocodingService:
 def _raise_for_error_status(response: httpx.Response) -> None:
     """Translate any non-2xx response into the matching domain exception."""
     if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-        raise WeatherProviderRateLimitError()
+        raise ProviderRateLimitError()
     if response.is_client_error:
-        raise WeatherProviderInvalidRequestError(
+        raise ProviderInvalidRequestError(
             f"Geocoding API rejected the request: HTTP {response.status_code}"
         )
     if response.is_server_error:
-        raise WeatherProviderUnavailableError(
+        raise ProviderUnavailableError(
             f"Geocoding API failed: HTTP {response.status_code}"
         )
     if not response.is_success:  # 1xx or 3xx: redirects are not followed
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f"Geocoding API returned an unexpected HTTP {response.status_code}"
         )
 
@@ -190,7 +190,7 @@ def _decode_json(response: httpx.Response) -> object:
     try:
         return response.json()
     except ValueError as error:  # JSONDecodeError or UnicodeDecodeError
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f"Geocoding API returned a non-JSON body: {type(error).__name__}"
         ) from error
 
@@ -198,26 +198,20 @@ def _decode_json(response: httpx.Response) -> object:
 def _first_result(payload: object, location: str) -> GeocodingResult:
     """Extract the position and description of the first result of a search."""
     if not isinstance(payload, dict):
-        raise WeatherProviderInvalidResponseError(
-            "Geocoding API payload is not a JSON object"
-        )
+        raise ProviderInvalidResponseError("Geocoding API payload is not a JSON object")
 
     # The API omits "results" when nothing matches, so a missing key means not found.
     if "results" not in payload:
         raise LocationNotFoundError(location)
     results = payload["results"]
     if not isinstance(results, list):
-        raise WeatherProviderInvalidResponseError(
-            'Geocoding API "results" is not a list'
-        )
+        raise ProviderInvalidResponseError('Geocoding API "results" is not a list')
     if not results:
         raise LocationNotFoundError(location)
 
     first_result = results[0]
     if not isinstance(first_result, dict):
-        raise WeatherProviderInvalidResponseError(
-            "Geocoding API result is not a JSON object"
-        )
+        raise ProviderInvalidResponseError("Geocoding API result is not a JSON object")
     return GeocodingResult(
         coordinates=Coordinates(
             latitude=_read_coordinate(first_result, "latitude", limit=90),
@@ -235,9 +229,7 @@ def _read_text(result: dict, name: str) -> str:
     """Read a required field that must be a JSON string."""
     value = result.get(name)
     if not isinstance(value, str):
-        raise WeatherProviderInvalidResponseError(
-            f'Geocoding API result has no text "{name}"'
-        )
+        raise ProviderInvalidResponseError(f'Geocoding API result has no text "{name}"')
     return value
 
 
@@ -247,7 +239,7 @@ def _read_optional_text(result: dict, name: str) -> str | None:
         return None
     value = result[name]
     if not isinstance(value, str):
-        raise WeatherProviderInvalidResponseError(f'Geocoding API "{name}" is not text')
+        raise ProviderInvalidResponseError(f'Geocoding API "{name}" is not text')
     return value
 
 
@@ -256,12 +248,10 @@ def _read_coordinate(result: dict, name: str, limit: float) -> float:
     value = result.get(name)
     # bool is a subclass of int in Python, so a JSON true would pass as 1 otherwise.
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise WeatherProviderInvalidResponseError(
+        raise ProviderInvalidResponseError(
             f'Geocoding API result has no numeric "{name}"'
         )
     # Every comparison with NaN is false, so this also rejects NaN and infinities.
     if not -limit <= value <= limit:
-        raise WeatherProviderInvalidResponseError(
-            f'Geocoding API "{name}" is out of range'
-        )
+        raise ProviderInvalidResponseError(f'Geocoding API "{name}" is out of range')
     return float(value)
