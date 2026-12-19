@@ -7,11 +7,11 @@ on stderr with its exit code. It never touches the infrastructure directly.
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import NoReturn
 
 import click
 
-from weather_analytics_dashboard.application import QueryOutcome
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import (
@@ -23,8 +23,6 @@ from weather_analytics_dashboard.config.constants import (
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     DomainError,
-    ForecastData,
-    HistoryEntry,
     ResolvedLocation,
     WeatherData,
 )
@@ -92,41 +90,6 @@ def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int
         raise click.BadParameter(str(exc)) from exc
 
 
-# The HTTP client is bound to the event loop that opened its connections, so the
-# query and the closing must run in the same asyncio.run.
-async def _get_weather(
-    container: Container, location: str, country_code: str | None
-) -> QueryOutcome[WeatherData]:
-    try:
-        return await container.get_current_weather_service.execute(
-            location, country_code=country_code
-        )
-    finally:
-        await container.aclose()
-
-
-async def _get_forecast(
-    container: Container, location: str, days: int, country_code: str | None
-) -> QueryOutcome[ForecastData]:
-    try:
-        return await container.get_forecast_weather_service.execute(
-            location, days, country_code=country_code
-        )
-    finally:
-        await container.aclose()
-
-
-async def _get_history(
-    container: Container, location: str, country_code: str | None
-) -> tuple[HistoryEntry, ...]:
-    try:
-        return await container.get_query_history_service.execute(
-            location, country_code=country_code
-        )
-    finally:
-        await container.aclose()
-
-
 def _format_place(place: ResolvedLocation) -> str:
     parts = (place.name, place.region, place.country_code)
     return ", ".join(part for part in parts if part)
@@ -168,6 +131,39 @@ def _fail(exc: Exception) -> NoReturn:
     raise click.exceptions.Exit(EXIT_CODES[error_code_for(exc)])
 
 
+def _run_query[T](
+    container: Container | None, query: Callable[[Container], Awaitable[T]]
+) -> T:
+    """Run a use case of the container, close it and return what it gave.
+
+    Domain, configuration and unexpected errors end the command with the message
+    and the exit code of their error.
+    """
+
+    # The HTTP client is bound to the event loop that opened its connections, so the
+    # query and the closing must run in the same asyncio.run.
+    async def query_and_close(active: Container) -> T:
+        try:
+            return await query(active)
+        finally:
+            await active.aclose()
+
+    try:
+        # Built here, after click has validated the arguments, so a rejected
+        # command never opens the HTTP client. Tests hand in a double instead.
+        active = container if container is not None else bootstrap()
+        return asyncio.run(query_and_close(active))
+    except DomainError as exc:
+        _log_domain_error(exc)
+        _fail(exc)
+    except ConfigurationError as exc:
+        # get_settings() has already logged what is wrong; a traceback adds nothing.
+        _fail(exc)
+    except Exception as exc:
+        logger.exception("Unexpected error while running the command")
+        _fail(exc)
+
+
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx: click.Context) -> None:
@@ -187,21 +183,12 @@ def cli(ctx: click.Context) -> None:
 @click.pass_obj
 def now(container: Container | None, location: str, country_code: str | None) -> None:
     """Show the current weather for LOCATION."""
-    try:
-        # Built here, after click has validated the arguments, so a rejected
-        # command never opens the HTTP client. Tests hand in a double instead.
-        if container is None:
-            container = bootstrap()
-        outcome = asyncio.run(_get_weather(container, location, country_code))
-    except DomainError as exc:
-        _log_domain_error(exc)
-        _fail(exc)
-    except ConfigurationError as exc:
-        # get_settings() has already logged what is wrong; a traceback adds nothing.
-        _fail(exc)
-    except Exception as exc:
-        logger.exception("Unexpected error while running the command")
-        _fail(exc)
+    outcome = _run_query(
+        container,
+        lambda c: c.get_current_weather_service.execute(
+            location, country_code=country_code
+        ),
+    )
     weather = outcome.result
     click.echo(_format_place(weather.resolved_location))
     click.echo(f"Temperature: {weather.temperature} °C")
@@ -234,21 +221,12 @@ def forecast(
     container: Container | None, location: str, days: int, country_code: str | None
 ) -> None:
     """Show the daily forecast for LOCATION."""
-    try:
-        # Built here, after click has validated the arguments, so a rejected
-        # command never opens the HTTP client. Tests hand in a double instead.
-        if container is None:
-            container = bootstrap()
-        outcome = asyncio.run(_get_forecast(container, location, days, country_code))
-    except DomainError as exc:
-        _log_domain_error(exc)
-        _fail(exc)
-    except ConfigurationError as exc:
-        # get_settings() has already logged what is wrong; a traceback adds nothing.
-        _fail(exc)
-    except Exception as exc:
-        logger.exception("Unexpected error while running the command")
-        _fail(exc)
+    outcome = _run_query(
+        container,
+        lambda c: c.get_forecast_weather_service.execute(
+            location, days, country_code=country_code
+        ),
+    )
     result = outcome.result
     click.echo(_format_place(result.resolved_location))
     for line in _format_forecast_table(result.daily_forecasts):
@@ -282,21 +260,12 @@ def history(
     container: Container | None, location: str, country_code: str | None
 ) -> None:
     """Show the saved queries of every place LOCATION leads to, grouped by place."""
-    try:
-        # Built here, after click has validated the arguments, so a rejected
-        # command never opens the HTTP client. Tests hand in a double instead.
-        if container is None:
-            container = bootstrap()
-        entries = asyncio.run(_get_history(container, location, country_code))
-    except DomainError as exc:
-        _log_domain_error(exc)
-        _fail(exc)
-    except ConfigurationError as exc:
-        # get_settings() has already logged what is wrong; a traceback adds nothing.
-        _fail(exc)
-    except Exception as exc:
-        logger.exception("Unexpected error while running the command")
-        _fail(exc)
+    entries = _run_query(
+        container,
+        lambda c: c.get_query_history_service.execute(
+            location, country_code=country_code
+        ),
+    )
     if not entries:
         click.echo(f"No saved queries found for '{location}'.")
         return
