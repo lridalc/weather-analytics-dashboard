@@ -55,6 +55,7 @@ class HttpClient:
         *,
         max_retries: int,
         initial_wait_seconds: float,
+        max_wait_seconds: float,
         rate_limiter: RateLimiter,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -65,12 +66,15 @@ class HttpClient:
             max_retries: Retries after the first attempt; 0 makes a single attempt.
             initial_wait_seconds: Wait before the first retry; it doubles each
                 time. 0 means no waiting.
+            max_wait_seconds: Longest wait between attempts, so that doubling
+                stops growing however many retries there are.
             rate_limiter: Global limit shared by every call made through this client.
             sleep: Coroutine function that waits; injected so tests do not sleep.
         """
         self._client = client
         self._max_retries = max_retries
         self._initial_wait_seconds = initial_wait_seconds
+        self._max_wait_seconds = max_wait_seconds
         self._rate_limiter = rate_limiter
         self._sleep = sleep
 
@@ -99,7 +103,9 @@ class HttpClient:
         """
         retrying = AsyncRetrying(
             stop=stop_after_attempt(self._max_retries + FIRST_ATTEMPT),
-            wait=wait_exponential(multiplier=self._initial_wait_seconds),
+            wait=wait_exponential(
+                multiplier=self._initial_wait_seconds, max=self._max_wait_seconds
+            ),
             retry=retry_if_exception_type(ProviderUnavailableError),
             before_sleep=self._log_retry,
             sleep=self._sleep,
@@ -165,7 +171,9 @@ def _decode_json(response: httpx.Response, api_name: str) -> object:
     """Parse the response body, whose shape is still unchecked."""
     try:
         return response.json()
-    except ValueError as error:  # JSONDecodeError or UnicodeDecodeError
+    # ValueError: JSONDecodeError or UnicodeDecodeError. RecursionError: nesting
+    # deeper than the parser can follow, which only a broken provider sends.
+    except (ValueError, RecursionError) as error:
         raise ProviderInvalidResponseError(
             f"{api_name} returned a non-JSON body: {type(error).__name__}"
         ) from error

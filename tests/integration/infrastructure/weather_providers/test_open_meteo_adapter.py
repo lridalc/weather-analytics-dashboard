@@ -132,6 +132,7 @@ def http_client(httpx_client):
         httpx_client,
         max_retries=0,
         initial_wait_seconds=0,
+        max_wait_seconds=0,
         rate_limiter=RateLimiter(UNREACHABLE_RATE_LIMIT),
     )
 

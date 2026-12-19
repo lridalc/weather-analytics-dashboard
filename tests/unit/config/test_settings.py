@@ -17,6 +17,8 @@ from weather_analytics_dashboard.config.constants import (
     DEFAULT_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
     DEFAULT_RETRY_MAX_ATTEMPTS,
+    MAX_RETRY_ATTEMPTS,
+    MAX_RETRY_WAIT_SECONDS,
 )
 
 
@@ -117,7 +119,7 @@ class TestNumericTypes:
         monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "63542")
         monkeypatch.setenv("CACHE_MAX_SIZE", "200")
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "15")
-        monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "10")
+        monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "4")
         monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", "3")
 
         settings = Settings()
@@ -134,7 +136,7 @@ class TestNumericTypes:
         assert settings.cache_ttl_geocoding_seconds == 63542
         assert settings.cache_max_size == 200
         assert settings.request_timeout_seconds == 15
-        assert settings.retry_max_attempts == 10
+        assert settings.retry_max_attempts == 4
         assert settings.retry_initial_wait_seconds == 3
 
     @pytest.mark.parametrize(
@@ -231,6 +233,36 @@ class TestNumericBounds:
 
         settings = Settings()
         assert settings.retry_initial_wait_seconds == 0
+
+    def test_retry_max_attempts_maximum_value(self, monkeypatch):
+        """Retries should stop at the maximum: a user waiting gains nothing past it."""
+        monkeypatch.setenv("RETRY_MAX_ATTEMPTS", str(MAX_RETRY_ATTEMPTS))
+
+        settings = Settings()
+        assert settings.retry_max_attempts == MAX_RETRY_ATTEMPTS
+
+        monkeypatch.setenv("RETRY_MAX_ATTEMPTS", str(MAX_RETRY_ATTEMPTS + 1))
+        with pytest.raises(ValidationError) as exc_info:
+            Settings()
+
+        errors = exc_info.value.errors()
+        assert any("retry_max_attempts" in e["loc"] for e in errors)
+
+    def test_retry_initial_wait_seconds_maximum_is_the_wait_cap(self, monkeypatch):
+        """An initial wait above the cap of every wait should fail at startup."""
+        monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", str(MAX_RETRY_WAIT_SECONDS))
+
+        settings = Settings()
+        assert settings.retry_initial_wait_seconds == MAX_RETRY_WAIT_SECONDS
+
+        monkeypatch.setenv(
+            "RETRY_INITIAL_WAIT_SECONDS", str(MAX_RETRY_WAIT_SECONDS + 1)
+        )
+        with pytest.raises(ValidationError) as exc_info:
+            Settings()
+
+        errors = exc_info.value.errors()
+        assert any("retry_initial_wait_seconds" in e["loc"] for e in errors)
 
     @pytest.mark.parametrize(
         ("field_name", "negative_value"),
