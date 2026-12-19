@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.4.1] - 2026-12-19
+
 ### Changed
 - Dependencies upgraded to their latest versions, among them FastAPI 0.168, Starlette 1.11, uvicorn 0.58, SQLAlchemy 2.1 (now with its `asyncio` extra, which installs greenlet), Pydantic 2.14 and Click 8.5. httpx stays at 0.28, the latest that pytest-httpx supports; FastAPI's test client uses httpx2, a development dependency.
 
 ### Security
-- The upgrade fixes the known vulnerabilities in Starlette, AnyIO, idna and certifi, and in virtualenv and filelock, which only the development tools use.
+- The upgrade fixes the known vulnerabilities in Starlette, AnyIO, idna, certifi and pydantic-settings, and in virtualenv and filelock, which only the development tools use.
 
 ## [v0.4.0] - 2026-12-19
 

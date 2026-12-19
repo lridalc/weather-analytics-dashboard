@@ -1648,7 +1648,7 @@ ADR-031 says what an entry holds and how the history is searched, not how SQLite
 
 ### Decision
 
-- **Access:** SQLAlchemy 2.0 async, with aiosqlite as its driver (`sqlite+aiosqlite`). `HistoryRecord`, in the infrastructure, describes the table; the repository turns records into `HistoryEntry` and back, and never hands a record out
+- **Access:** SQLAlchemy 2.0+ async, with aiosqlite as its driver (`sqlite+aiosqlite`). `HistoryRecord`, in the infrastructure, describes the table; the repository turns records into `HistoryEntry` and back, and never hands a record out
 - **Table:** one table, `history_entries`, with a column only for what a query searches, groups or sorts by: `id` (grows with every entry saved and breaks ties), `queried_at`, `location_folded` and `resolved_name_folded` (folded with `casefold()` in Python), and `resolved_name`, `resolved_region` and `resolved_country_code`. The result is kept whole as JSON, with `result_type` (`current` or `forecast`) saying which model to read it back as. Datetimes are stored in UTC and come back aware. Places are compared with `IS`, not `=`, because a place may lack its region or its country
 - **Location:** `HISTORY_DATABASE_PATH`, `data/history.db` by default, relative to the working directory like the `.env` file. In Docker it points into the data volume
 - **Creation:** the engine is built in `bootstrap()` and opens no connection; `Container.aclose()` disposes of it. The repository creates the folder, the file and the table the first time it is used, and logs at INFO when it creates the file
