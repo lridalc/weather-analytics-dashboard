@@ -531,17 +531,17 @@ make test
 
 ## ⚙️ Configuration
 
-| Variable                     | Required | Default |
-| ---------------------------- | :------: | ------- |
-| `RATE_LIMIT_RPM`             | ❌       | 250     |
-| `CACHE_TTL_WEATHER`          | ❌       | 300     |
-| `CACHE_TTL_GEOCODING`        | ❌       | 604800  |
-| `CACHE_MAX_SIZE`             | ❌       | 100     |
-| `REQUEST_TIMEOUT_SECONDS`    | ❌       | 10      |
-| `RETRY_MAX_ATTEMPTS`         | ❌       | 3       |
-| `RETRY_INITIAL_WAIT_SECONDS` | ❌       | 1       |
-| `ENVIRONMENT`                | ❌       | dev     |
-| `LOG_LEVEL`                  | ❌       | INFO    |
+| Variable                      | Required | Default |
+| ----------------------------- | :------: | ------- |
+| `RATE_LIMIT_RPM`              | ❌       | 250     |
+| `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300     |
+| `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800  |
+| `CACHE_MAX_SIZE`              | ❌       | 100     |
+| `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10      |
+| `RETRY_MAX_ATTEMPTS`          | ❌       | 3       |
+| `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1       |
+| `ENVIRONMENT`                 | ❌       | dev     |
+| `LOG_LEVEL`                   | ❌       | INFO    |
 
 ---
 

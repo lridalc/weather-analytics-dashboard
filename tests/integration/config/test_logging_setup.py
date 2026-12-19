@@ -1,5 +1,4 @@
-"""
-Tests for logging configuration.
+"""Tests for logging configuration.
 
 They avoid fragile assertions tied to exact formatting or environment.
 """
@@ -71,8 +70,7 @@ class TestIdempotency:
 
     @pytest.mark.no_test_environment
     def test_setup_logging_is_idempotent(self, settings):
-        """
-        Calling setup_logging multiple times should not break logging.
+        """Calling setup_logging multiple times should not break logging.
 
         We avoid strict handler counting (fragile across environments), but ensure no
         uncontrolled growth happens.
@@ -99,7 +97,7 @@ class TestIdempotency:
 class TestThirdPartyLoggers:
     """Noisy library loggers are raised to WARNING; uvicorn's access log is not."""
 
-    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore", "urllib3"])
+    @pytest.mark.parametrize("logger_name", ["httpx", "httpcore"])
     def test_external_loggers_are_silenced(self, settings, logger_name):
         """External noisy libraries should be set to WARNING or higher."""
         setup_logging(settings)

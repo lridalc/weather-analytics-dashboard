@@ -34,14 +34,14 @@ class TestGetForecastWeatherService:
             resolved_location=ResolvedLocation(
                 name="Madrid", region="Madrid", country_code="ES"
             ),
-            daily_forecasts=[
+            daily_forecasts=(
                 DailyForecast(
                     date=date(2026, 12, 6),
                     min_temperature=1.5,
                     max_temperature=11.0,
                     avg_temperature=6.2,
                 ),
-            ],
+            ),
         )
         mock_weather_provider.get_forecast_weather.return_value = expected_forecast
 
@@ -143,12 +143,12 @@ def _forecast_for(location: str, resolved_location: ResolvedLocation) -> Forecas
     return ForecastData(
         location=location,
         resolved_location=resolved_location,
-        daily_forecasts=[
+        daily_forecasts=(
             DailyForecast(
                 date=date(2026, 12, 6),
                 min_temperature=2.0,
                 max_temperature=10.0,
                 avg_temperature=6.0,
             ),
-        ],
+        ),
     )

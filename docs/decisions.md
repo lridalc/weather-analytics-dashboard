@@ -24,7 +24,7 @@
 ## Non-decisions (obvious choices not requiring ADRs)
 
 - Python 3.12+ with `uv` as package manager
-- `ruff` for linting/formatting (fast, replaces flake8/black/isort)
+- `ruff` for linting/formatting (fast, replaces flake8/black/isort), including docstrings in the Google convention
 - Type hints on all public APIs, checked by mypy (not strict mode: `warn_return_any` and `possibly-undefined` on top of the defaults)
 
 ---

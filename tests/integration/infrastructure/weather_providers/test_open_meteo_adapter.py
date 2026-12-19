@@ -469,7 +469,7 @@ class TestGetForecastWeather:
 
         forecast = await adapter.get_forecast_weather("Madrid", days=2)
 
-        assert forecast.daily_forecasts == [
+        assert forecast.daily_forecasts == (
             DailyForecast(
                 date=date(2026, 12, 6),
                 min_temperature=3.2,
@@ -482,7 +482,7 @@ class TestGetForecastWeather:
                 max_temperature=12.2,
                 avg_temperature=5.6,
             ),
-        ]
+        )
 
     async def test_drops_trailing_day_without_data(self, adapter, httpx_mock):
         httpx_mock.add_response(
@@ -584,7 +584,7 @@ class TestMalformedDailyForecast:
     async def test_lists_of_different_lengths_raise_invalid_response_error(
         self, adapter, httpx_mock, variable
     ):
-        """zip would silently drop the days beyond the shortest list."""
+        """Without this check, zip() would drop the days beyond the shortest list."""
         shorter = DAILY_BLOCK[variable][:1]
         httpx_mock.add_response(json=daily_response_with(variable, shorter))
 

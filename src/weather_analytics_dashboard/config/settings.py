@@ -10,8 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .constants import (
     DEFAULT_CACHE_MAX_SIZE,
-    DEFAULT_CACHE_TTL_GEOCODING,
-    DEFAULT_CACHE_TTL_WEATHER,
+    DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
+    DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
     DEFAULT_LOG_LEVEL,
     DEFAULT_RATE_LIMIT_RPM,
@@ -23,6 +23,8 @@ from .constants import (
     LogLevel,
 )
 from .exceptions import ConfigurationError
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -60,21 +62,21 @@ class Settings(BaseSettings):
     # Rate limiting
     rate_limit_rpm: int = Field(
         default=DEFAULT_RATE_LIMIT_RPM,
-        title="Rate limit requests",
+        title="Rate limit RPM",
         description="Max requests per minute",
         ge=1,
     )
 
     # Caching
-    cache_ttl_weather: int = Field(
-        default=DEFAULT_CACHE_TTL_WEATHER,
+    cache_ttl_weather_seconds: int = Field(
+        default=DEFAULT_CACHE_TTL_WEATHER_SECONDS,
         title="Weather data cache TTL",
         description="Weather data cache TTL in seconds (0 to disable)",
         ge=0,
     )
 
-    cache_ttl_geocoding: int = Field(
-        default=DEFAULT_CACHE_TTL_GEOCODING,
+    cache_ttl_geocoding_seconds: int = Field(
+        default=DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
         title="Geocoding data cache TTL",
         description="Geocoding data cache TTL in seconds (0 to disable)",
         ge=0,
@@ -107,7 +109,7 @@ class Settings(BaseSettings):
 
     retry_initial_wait_seconds: int = Field(
         default=DEFAULT_RETRY_INITIAL_WAIT_SECONDS,
-        title="Retry wait seconds",
+        title="Retry initial wait seconds",
         description=(
             "Initial wait time between retries in seconds (exponential backoff, 0 for "
             "no delay)"
@@ -139,10 +141,8 @@ def get_settings() -> Settings:
     Raises:
         ConfigurationError: If required settings are missing or invalid.
     """
-    logger = logging.getLogger(__name__)
-
     try:
-        return Settings()  # type: ignore[call-arg]
+        return Settings()
     except ValidationError as e:
         # setup_logging() needs valid settings, so the fatal error gets its own
         # minimal configuration

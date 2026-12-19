@@ -19,7 +19,7 @@ from weather_analytics_dashboard.infrastructure.weather_providers import (
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Container:
     """Container holding all application dependencies.
 
@@ -63,13 +63,9 @@ def bootstrap(settings: Settings | None = None) -> Container:
     Raises:
         ConfigurationError: If configuration validation fails (via get_settings).
     """
-    # 1. Load configuration
     if settings is None:
         settings = get_settings()  # Cached validated settings
 
-    assert settings is not None
-
-    # 2. Configure logging (idempotent - safe to call multiple times)
     setup_logging(settings)
 
     logger.info("Bootstrapping Weather Analytics Dashboard...")
@@ -78,7 +74,6 @@ def bootstrap(settings: Settings | None = None) -> Container:
     logger.info("Log level: %s", settings.log_level)
     logger.info("Configuration loaded successfully")
 
-    # 3. Build Infrastructure Layer
     # No retries until v0.5.0: a failed call raises WeatherProviderUnavailableError.
     # Redirects are not followed: adapters treat 3xx as an invalid response.
     http_client = httpx.AsyncClient(
@@ -88,24 +83,19 @@ def bootstrap(settings: Settings | None = None) -> Container:
     geocoding_service = GeocodingService(
         http_client=http_client,
         base_url=settings.geocoding_api_url,
-        cache_ttl_seconds=settings.cache_ttl_geocoding,
+        cache_ttl_seconds=settings.cache_ttl_geocoding_seconds,
         cache_max_size=settings.cache_max_size,
     )
 
-    # 4. Build Weather Provider (infrastructure adapter behind the domain port)
     weather_provider = OpenMeteoAdapter(
         http_client=http_client,
         base_url=settings.weather_api_url,
         geocoding_service=geocoding_service,
     )
 
-    # 5. Build Repositories (in future phases)
-
-    # 6. Build Application Services
     get_current_weather_service = GetCurrentWeatherService(weather_provider)
     get_forecast_weather_service = GetForecastWeatherService(weather_provider)
 
-    # 7. Assemble and return container
     container = Container(
         settings=settings,
         http_client=http_client,

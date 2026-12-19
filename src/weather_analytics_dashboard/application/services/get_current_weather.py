@@ -1,10 +1,8 @@
 """Get current weather use case."""
 
 import logging
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from weather_analytics_dashboard.domain import WeatherData, WeatherProviderPort
+from weather_analytics_dashboard.domain import WeatherData, WeatherProviderPort
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +15,7 @@ class GetCurrentWeatherService:
     without containing business logic itself.
     """
 
-    def __init__(self, weather_provider: "WeatherProviderPort") -> None:
+    def __init__(self, weather_provider: WeatherProviderPort) -> None:
         """Initialize the service with a weather provider.
 
         Args:
@@ -27,7 +25,7 @@ class GetCurrentWeatherService:
 
     async def execute(
         self, location: str, country_code: str | None = None
-    ) -> "WeatherData":
+    ) -> WeatherData:
         """Execute the use case to get current weather.
 
         Args:
@@ -45,19 +43,17 @@ class GetCurrentWeatherService:
             WeatherProviderInvalidResponseError: If the response cannot be understood.
             LocationNotFoundError: If the location cannot be resolved.
         """
-
         logger.info(
             "Getting current weather for location: %s (country_code=%s)",
             location,
             country_code,
         )
 
-        # Delegate to the provider - no business logic here
         weather_data = await self._weather_provider.get_current_weather(
             location, country_code=country_code
         )
 
-        # The resolved place shows which match an ambiguous name got (ADR-027)
+        # The resolved place shows which match an ambiguous name got (ADR-027).
         resolved = weather_data.resolved_location
         logger.info(
             "Successfully retrieved current weather for %s: %s, %.1f °C",

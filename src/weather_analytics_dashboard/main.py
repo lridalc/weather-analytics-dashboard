@@ -1,7 +1,7 @@
 """Entry point for the Weather Analytics Dashboard API.
 
-This module initializes the application container and creates the FastAPI app.
-It's the entry point for both development (uvicorn) and production (gunicorn).
+Validates the settings and creates the FastAPI app, which builds its container when
+it starts. Run it with uvicorn, one process (see ADR-026).
 """
 
 import sys

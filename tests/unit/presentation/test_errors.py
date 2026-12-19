@@ -3,6 +3,7 @@
 import pytest
 
 from weather_analytics_dashboard.domain import (
+    DomainError,
     LocationNotFoundError,
     WeatherProviderError,
     WeatherProviderInvalidRequestError,
@@ -10,7 +11,6 @@ from weather_analytics_dashboard.domain import (
     WeatherProviderRateLimitError,
     WeatherProviderUnavailableError,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ERROR_CODES,
     ErrorCode,

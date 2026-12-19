@@ -1,10 +1,8 @@
 """Get weather forecast use case."""
 
 import logging
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from weather_analytics_dashboard.domain import ForecastData, WeatherProviderPort
+from weather_analytics_dashboard.domain import ForecastData, WeatherProviderPort
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +14,7 @@ class GetForecastWeatherService:
     presentation and domain, without containing business logic itself.
     """
 
-    def __init__(self, weather_provider: "WeatherProviderPort") -> None:
+    def __init__(self, weather_provider: WeatherProviderPort) -> None:
         """Initialize the service with a weather provider.
 
         Args:
@@ -26,7 +24,7 @@ class GetForecastWeatherService:
 
     async def execute(
         self, location: str, days: int, country_code: str | None = None
-    ) -> "ForecastData":
+    ) -> ForecastData:
         """Execute the use case to get the daily forecast.
 
         Args:
@@ -58,7 +56,7 @@ class GetForecastWeatherService:
             location, days, country_code=country_code
         )
 
-        # The resolved place shows which match an ambiguous name got (ADR-027)
+        # The resolved place shows which match an ambiguous name got (ADR-027).
         resolved = forecast.resolved_location
         logger.info(
             "Successfully retrieved %d-day forecast for %s: %s",

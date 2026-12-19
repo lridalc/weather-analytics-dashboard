@@ -18,17 +18,16 @@ router = APIRouter(tags=["health"])
     description="Returns the health status of the service.",
 )
 async def health_check() -> HealthResponse:
-    """
-    Health check endpoint.
+    """Health check endpoint.
 
     Returns:
-        HealthResponse: Service health status."""
-    # Observability log (DEBUG level because it is a very frequent endpoint)
+        HealthResponse: Service health status.
+    """
+    # DEBUG: this endpoint is polled very often.
     logger.debug("Health check requested")
 
-    response: HealthResponse = HealthResponse(status="healthy")
+    response = HealthResponse(status="healthy")
 
-    # Response log
     logger.debug("Health check completed with status: %s", response.status)
 
     return response

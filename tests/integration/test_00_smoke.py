@@ -1,5 +1,4 @@
-"""
-Smoke tests to verify application entrypoints work without crashing.
+"""Smoke tests to verify application entrypoints work without crashing.
 
 These tests ONLY verify that the application can be imported and started.
 They do NOT test business logic, endpoints, or external integrations.
@@ -9,18 +8,18 @@ This file should remain minimal - only what's needed for fast CI gate.
 
 
 class TestSmoke:
+    """The CLI script and the API respond; their behavior is tested elsewhere."""
+
     def test_cli_entrypoint_no_args(self, cli_subprocess):
         """Verify CLI entrypoint works without crashing."""
         result = cli_subprocess([])
-        # check=True already validates returncode
-        # Explicit assert improves readability
+
         assert result.returncode == 0
 
     def test_cli_entrypoint_help(self, cli_subprocess):
         """Verify CLI --help entrypoint works without crashing."""
         result = cli_subprocess(["--help"])
-        # check=True already validates returncode
-        # Explicit assert improves readability
+
         assert result.returncode == 0
 
     def test_api_app_creation(self, app):

@@ -118,8 +118,8 @@ class TestWeatherNowCommand:
         weather_service.execute.assert_awaited_once_with("Atlantis", country_code=None)
 
 
-class TestInvalidLocation:
-    """Rejection of a missing, blank or too long location."""
+class TestLocationLimits:
+    """Accepted and rejected locations, including the shortest and longest allowed."""
 
     def test_rejects_a_missing_location_and_exits_with_2(
         self, run_cli, weather_service
@@ -272,9 +272,7 @@ class TestHelp:
 class TestWiredCommand:
     """Command through the real container, with only the network mocked."""
 
-    def test_prints_the_weather_found_by_the_wired_provider(
-        self, isolated_settings, httpx_mock
-    ):
+    def test_prints_the_weather_found_by_the_wired_provider(self, httpx_mock):
         httpx_mock.add_response(
             json={
                 "results": [
@@ -305,7 +303,7 @@ class TestWiredCommand:
         assert geocoding_request.url.params["countryCode"] == "US"
 
     def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
-        self, isolated_settings, monkeypatch, httpx_mock
+        self, monkeypatch, httpx_mock
     ):
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 

@@ -272,10 +272,12 @@ class DailyForecast:
 class ForecastData:
     location: str                         # as requested
     resolved_location: ResolvedLocation   # as found by the provider
-    daily_forecasts: list[DailyForecast]  # in date order, starting today
+    daily_forecasts: tuple[DailyForecast, ...]  # in date order, starting today
 ```
 
-A forecast stores its location once, next to the list of days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
+Every domain model is immutable (a frozen dataclass with slots), and the days of a forecast are a tuple, so a model can be shared, for example by a cache serving several requests, without copies.
+
+A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
 
 ---
 

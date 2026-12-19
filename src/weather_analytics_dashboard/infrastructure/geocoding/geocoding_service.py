@@ -15,7 +15,7 @@ from weather_analytics_dashboard.domain import (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Coordinates:
     """Geographic position of a location.
 
@@ -28,7 +28,7 @@ class Coordinates:
     longitude: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GeocodingResult:
     """Where a location was resolved: its position and the place found.
 
@@ -45,7 +45,7 @@ class GeocodingResult:
 type _CacheKey = tuple[str, str | None]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _CacheEntry:
     """Cached result and the time.monotonic() value at which it expires."""
 

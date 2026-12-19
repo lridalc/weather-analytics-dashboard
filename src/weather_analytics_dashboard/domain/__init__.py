@@ -1,6 +1,7 @@
 """Domain layer for Weather Analytics Dashboard."""
 
 from .exceptions import (
+    DomainError,
     LocationNotFoundError,
     WeatherProviderError,
     WeatherProviderInvalidRequestError,
@@ -17,6 +18,7 @@ __all__ = [
     "ResolvedLocation",
     "WeatherData",
     "WeatherProviderPort",
+    "DomainError",
     "WeatherProviderError",
     "WeatherProviderUnavailableError",
     "WeatherProviderRateLimitError",

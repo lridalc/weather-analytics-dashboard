@@ -213,7 +213,7 @@ def _block(payload: object, name: str) -> dict[str, object]:
     return block
 
 
-def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
+def _read_daily_forecasts(daily: dict[str, object]) -> tuple[DailyForecast, ...]:
     """Pair the parallel lists of the "daily" block into one forecast per day."""
     days = _daily_list(daily, "time")
     minimums, maximums, means = (_daily_list(daily, name) for name in _DAILY_VARIABLES)
@@ -233,7 +233,7 @@ def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
         raise WeatherProviderInvalidResponseError(
             'Weather API "daily" has no day with data'
         )
-    return [
+    return tuple(
         DailyForecast(
             date=_to_date(day),
             min_temperature=_to_temperature(minimum, _MIN_TEMPERATURE_VARIABLE),
@@ -243,7 +243,7 @@ def _read_daily_forecasts(daily: dict[str, object]) -> list[DailyForecast]:
         for day, minimum, maximum, mean in zip(
             days[:kept], minimums[:kept], maximums[:kept], means[:kept], strict=True
         )
-    ]
+    )
 
 
 def _daily_list(daily: dict[str, object], name: str) -> list[object]:

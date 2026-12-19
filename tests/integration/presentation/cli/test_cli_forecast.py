@@ -1,43 +1,6 @@
 """Integration tests for the 'weather forecast' CLI command."""
 
-# Cases, by section:
-#
-# --- Successful forecast ---
-# - prints the place and one table row per day, exits with 0, nothing on stderr
-# - leaves out region and country code when the provider does not know them
-# - passes location, days and country code to the service unchanged
-# - uses 5 days and no country code when both are omitted
-# - passes the country code in upper case and the location without spaces
-#
-# --- Fewer days than requested ---
-# - prints the days found, notes the shortfall on stderr and exits with 0
-#
-# --- Invalid location and country code (shared validators) ---
-# Every rejection also checks that the service is never awaited.
-# - rejects a missing location and exits with 2
-# - rejects a blank location and exits with 2
-# - rejects a bad --country-code and exits with 2
-#
-# --- Invalid days ---
-# - rejects 0, 17, -1, "abc" and "2.5" and exits with 2, with the shared message
-# - accepts the limits 1 and 16
-#
-# --- Error mapping ---
-# - prints each error message to stderr and exits with its exit code (table of now)
-#
-# --- Container closing ---
-# - closes the container after printing the forecast
-# - closes the container also when the service fails
-#
-# --- Help ---
-# - explains --days with its range and default
-# - lists every exit code with its error code
-#
-# --- Wired command ---
-# - prints the forecast found by the wired provider (network mocked, forecast_days sent)
-# - explains an invalid configuration and exits with 1 without a traceback
-# - logs no traceback for a configuration error on its own (bootstrap replaced)
-
+from dataclasses import replace
 from datetime import date
 from unittest.mock import create_autospec
 
@@ -78,7 +41,7 @@ def forecast_service():
         resolved_location=ResolvedLocation(
             name="Atlantis", region="Western Cape", country_code="ZA"
         ),
-        daily_forecasts=[
+        daily_forecasts=(
             DailyForecast(
                 date=date(2026, 12, 6),
                 min_temperature=12.1,
@@ -91,7 +54,7 @@ def forecast_service():
                 max_temperature=21.5,
                 avg_temperature=16.2,
             ),
-        ],
+        ),
     )
     return service
 
@@ -132,8 +95,11 @@ class TestWeatherForecastCommand:
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, forecast_service
     ):
-        forecast_service.execute.return_value.resolved_location = ResolvedLocation(
-            name="Atlantis", region=None, country_code=None
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value,
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region=None, country_code=None
+            ),
         )
 
         result = run_cli(["forecast", "Atlantis"])
@@ -220,8 +186,8 @@ class TestInvalidLocationAndCountryCode:
         forecast_service.execute.assert_not_awaited()
 
 
-class TestInvalidDays:
-    """Rejection of a --days value outside 1 to 16, the range Open-Meteo accepts.
+class TestDaysRange:
+    """Accepted and rejected --days values: 1 to 16, the range Open-Meteo accepts.
 
     The value goes as --days=VALUE so that click never reads -1 as another option.
     """
@@ -320,9 +286,7 @@ class TestHelp:
 class TestWiredCommand:
     """Command through the real container, with only the network mocked."""
 
-    def test_prints_the_forecast_found_by_the_wired_provider(
-        self, isolated_settings, httpx_mock
-    ):
+    def test_prints_the_forecast_found_by_the_wired_provider(self, httpx_mock):
         httpx_mock.add_response(
             json={
                 "results": [
@@ -365,7 +329,7 @@ class TestWiredCommand:
         assert forecast_request.url.params["forecast_days"] == "2"
 
     def test_explains_an_invalid_configuration_and_exits_with_1_without_a_traceback(
-        self, isolated_settings, monkeypatch, httpx_mock
+        self, monkeypatch, httpx_mock
     ):
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 

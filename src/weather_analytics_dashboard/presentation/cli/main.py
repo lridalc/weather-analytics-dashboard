@@ -20,17 +20,18 @@ from weather_analytics_dashboard.config.constants import (
 )
 from weather_analytics_dashboard.domain import (
     DailyForecast,
+    DomainError,
     ForecastData,
     ResolvedLocation,
     WeatherData,
 )
-from weather_analytics_dashboard.domain.exceptions import DomainError
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
     error_message_for,
 )
 from weather_analytics_dashboard.presentation.validation import (
+    InvalidInputError,
     normalize_country_code,
     normalize_days,
     normalize_location,
@@ -65,7 +66,7 @@ def _validate_location(
 ) -> str:
     try:
         return normalize_location(location)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 
@@ -76,14 +77,14 @@ def _validate_country_code(
         return None
     try:
         return normalize_country_code(country_code)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 
 def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int:
     try:
         return normalize_days(days)
-    except ValueError as exc:
+    except InvalidInputError as exc:
         raise click.BadParameter(str(exc)) from exc
 
 
@@ -116,7 +117,7 @@ def _format_place(place: ResolvedLocation) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _format_forecast_table(daily_forecasts: list[DailyForecast]) -> list[str]:
+def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[str]:
     width = _TEMPERATURE_COLUMN_WIDTH
     header = (
         f"{'Date':<{_DATE_COLUMN_WIDTH}}  "

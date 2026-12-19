@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `weather forecast` notes on stderr when it shows fewer days than requested, and the logs say how many days the provider had no data for (ADR-030).
+- **Breaking (configuration):** `CACHE_TTL_WEATHER` is now `CACHE_TTL_WEATHER_SECONDS`, and `CACHE_TTL_GEOCODING` is now `CACHE_TTL_GEOCODING_SECONDS`, naming their unit like the other time settings. The old names are ignored. Update your `.env` from `.env.example`.
 
 ### Fixed
 - `/docs` shows each error status with its own example code and message; before, every status showed `INVALID_INPUT` with the location-not-found message.
