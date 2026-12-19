@@ -23,6 +23,8 @@ from weather_analytics_dashboard.config.constants import (
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     DomainError,
+    ForecastData,
+    HistoryEntry,
     ResolvedLocation,
     WeatherData,
 )
@@ -59,8 +61,15 @@ _EXIT_CODES_HELP = "\b\nExit codes:\n  0  success\n" + "".join(
 
 # Forecast table: an ISO date, then temperatures wide enough for a negative value
 # with one decimal (-12.3) and a space.
-_DATE_COLUMN_WIDTH = len("2026-12-06")
+_DATE_COLUMN_WIDTH = len("YYYY-MM-DD")
 _TEMPERATURE_COLUMN_WIDTH = 6
+
+# History table: when each query was made, as YYYY-MM-DD HH:mm, and its type, as
+# wide as its longest value, "forecast".
+_QUERIED_AT_COLUMN_WIDTH = len("YYYY-MM-DD HH:mm")
+_QUERY_TYPE_CURRENT = "current"
+_QUERY_TYPE_FORECAST = "forecast"
+_QUERY_TYPE_COLUMN_WIDTH = len(_QUERY_TYPE_FORECAST)
 
 
 def _validate_location(
@@ -106,6 +115,35 @@ def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[s
         f"{day.max_temperature:>{width}.1f} {day.avg_temperature:>{width}.1f}"
         for day in daily_forecasts
     ]
+    return [header, *rows]
+
+
+def _summarize(result: WeatherData | ForecastData) -> tuple[str, str]:
+    """Return the type of a saved query and its one-line summary."""
+    if isinstance(result, WeatherData):
+        return (
+            _QUERY_TYPE_CURRENT,
+            f"{result.temperature} °C at {result.timestamp:%Y-%m-%d %H:%M} UTC",
+        )
+    first, last = result.daily_forecasts[0].date, result.daily_forecasts[-1].date
+    count = len(result.daily_forecasts)
+    if count == 1:
+        return _QUERY_TYPE_FORECAST, f"1 day, {first}"
+    return _QUERY_TYPE_FORECAST, f"{count} days, {first} to {last}"
+
+
+def _format_history_table(entries: tuple[HistoryEntry, ...]) -> list[str]:
+    header = (
+        f"{'Queried at (UTC)':<{_QUERIED_AT_COLUMN_WIDTH}}  "
+        f"{'Type':<{_QUERY_TYPE_COLUMN_WIDTH}}  Result"
+    )
+    rows = []
+    for entry in entries:
+        query_type, summary = _summarize(entry.result)
+        rows.append(
+            f"{entry.queried_at:%Y-%m-%d %H:%M}  "
+            f"{query_type:<{_QUERY_TYPE_COLUMN_WIDTH}}  {summary}"
+        )
     return [header, *rows]
 
 
@@ -273,21 +311,5 @@ def history(
         if index > 0:
             click.echo()
         click.echo(_format_place(place.resolved_location))
-        click.echo(f"{'Queried at (UTC)':<16}  {'Type':<8}  Result")
-        for entry in place.entries:
-            result = entry.result
-            if isinstance(result, WeatherData):
-                query_type = "current"
-                summary = (
-                    f"{result.temperature} °C at {result.timestamp:%Y-%m-%d %H:%M} UTC"
-                )
-            else:
-                days = result.daily_forecasts
-                query_type = "forecast"
-                first, last = days[0].date, days[-1].date
-                summary = (
-                    f"1 day, {first}"
-                    if len(days) == 1
-                    else f"{len(days)} days, {first} to {last}"
-                )
-            click.echo(f"{entry.queried_at:%Y-%m-%d %H:%M}  {query_type:<8}  {summary}")
+        for line in _format_history_table(place.entries):
+            click.echo(line)
