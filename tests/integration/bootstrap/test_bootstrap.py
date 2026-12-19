@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from weather_analytics_dashboard import bootstrap as bootstrap_module
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
@@ -25,6 +26,7 @@ from weather_analytics_dashboard.domain import (
     WeatherData,
 )
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
+from weather_analytics_dashboard.infrastructure.http import HttpClient
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
 )
@@ -211,6 +213,27 @@ class TestWiring:
             r for r in httpx_mock.get_requests() if r.url.host == "weather.test"
         ]
         assert len(weather_requests) == 2
+
+    async def test_http_client_gets_its_retry_settings(
+        self, isolated_settings, monkeypatch
+    ):
+        """The shared client should be built with both retry settings, unchanged."""
+        built: list[dict[str, object]] = []
+
+        class RecordingHttpClient(HttpClient):
+            def __init__(self, *args, **kwargs):
+                built.append(kwargs)
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr(bootstrap_module, "HttpClient", RecordingHttpClient)
+        settings = isolated_settings(retry_max_attempts=4, retry_initial_wait_seconds=3)
+
+        container = bootstrap(settings=settings)
+        await container.aclose()
+
+        (kwargs,) = built
+        assert kwargs["max_retries"] == 4
+        assert kwargs["initial_wait_seconds"] == 3
 
     async def test_rate_limit_from_settings_is_shared_by_both_services(
         self, isolated_settings, httpx_mock
