@@ -230,8 +230,10 @@ class TestStorageError:
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert [r.getMessage() for r in errors] == [
-            "Request failed with HistoryStorageError: "
-            "OperationalError: database is locked"
+            (
+                "Request failed with HistoryStorageError: "
+                "OperationalError: database is locked"
+            )
         ]
         assert errors[0].exc_info is None
 

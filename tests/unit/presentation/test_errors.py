@@ -48,7 +48,7 @@ class TestErrorCodeFor:
 BASE_EXCEPTIONS = {DomainError, WeatherProviderError}
 
 
-def all_subclasses(cls: type) -> list[type]:
+def all_subclasses(cls: type[object]) -> list[type[object]]:
     """Return every subclass of cls, at any depth."""
     subclasses = []
     for subclass in cls.__subclasses__():
