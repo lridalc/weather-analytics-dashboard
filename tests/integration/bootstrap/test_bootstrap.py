@@ -6,15 +6,23 @@ We explicitly avoid testing:
 - Caching behavior (covered elsewhere)
 """
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
 from weather_analytics_dashboard.application import (
     GetCurrentWeatherService,
     GetForecastWeatherService,
+    GetQueryHistoryService,
 )
 from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
+from weather_analytics_dashboard.domain import (
+    HistoryEntry,
+    ResolvedLocation,
+    WeatherData,
+)
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.weather_providers import (
     OpenMeteoAdapter,
@@ -118,6 +126,30 @@ class TestWiring:
             container.get_forecast_weather_service, GetForecastWeatherService
         )
 
+    async def test_query_history_service_reads_the_history_repository(self, settings):
+        """bootstrap() should build the history use case on the wired repository."""
+        container = bootstrap(settings=settings)
+        entry = HistoryEntry(
+            queried_at=datetime(2026, 12, 19, 9, tzinfo=UTC),
+            result=WeatherData(
+                location="Madrid",
+                resolved_location=ResolvedLocation(
+                    name="Madrid", region="Madrid", country_code="ES"
+                ),
+                temperature=8.5,
+                timestamp=datetime(2026, 12, 19, 9, tzinfo=UTC),
+            ),
+        )
+
+        try:
+            await container.history_repository.save(entry)
+            entries = await container.get_query_history_service.execute("Madrid")
+        finally:
+            await container.aclose()
+
+        assert isinstance(container.get_query_history_service, GetQueryHistoryService)
+        assert entries == (entry,)
+
     async def test_lookup_goes_through_geocoding_then_weather_urls_from_settings(
         self, isolated_settings, httpx_mock
     ):
@@ -146,6 +178,69 @@ class TestWiring:
             ("weather.test", "/v1/forecast"),
         ]
         assert weather.temperature == 8.5
+
+    async def test_current_weather_query_is_saved_to_the_history_repository(
+        self, settings, httpx_mock
+    ):
+        """The wired use case should save each query, timed in UTC, to the history."""
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            outcome = await container.get_current_weather_service.execute("Madrid")
+            entries = await container.history_repository.get_last("Madrid")
+        finally:
+            await container.aclose()
+
+        assert outcome.saved
+        (entry,) = entries
+        assert entry.result == outcome.result
+        assert entry.queried_at.tzinfo is UTC
+
+    async def test_forecast_query_is_saved_to_the_history_repository(
+        self, settings, httpx_mock
+    ):
+        """The wired forecast use case should save each query to the history too."""
+        httpx_mock.add_response(
+            json={
+                "results": [
+                    {"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256}
+                ]
+            }
+        )
+        httpx_mock.add_response(
+            json={
+                "daily": {
+                    "time": ["2026-12-19"],
+                    "temperature_2m_min": [1.0],
+                    "temperature_2m_max": [9.0],
+                    "temperature_2m_mean": [5.0],
+                }
+            }
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            outcome = await container.get_forecast_weather_service.execute(
+                "Madrid", days=1
+            )
+            entries = await container.history_repository.get_last("Madrid")
+        finally:
+            await container.aclose()
+
+        assert outcome.saved
+        (entry,) = entries
+        assert entry.result == outcome.result
+        assert entry.queried_at.tzinfo is UTC
 
     def test_http_client_uses_request_timeout_from_settings(self, isolated_settings):
         """The shared HTTP client should time out after request_timeout_seconds."""

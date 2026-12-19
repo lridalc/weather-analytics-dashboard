@@ -7,7 +7,10 @@ from unittest.mock import create_autospec
 import pytest
 from click.testing import CliRunner
 
-from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.application import (
+    GetCurrentWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.bootstrap import Container
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
@@ -34,13 +37,16 @@ INVALID_LOCATION_MESSAGE = (
 def weather_service():
     """Stand in for the use case, returning the weather of Atlantis (ZA)."""
     service = create_autospec(GetCurrentWeatherService, instance=True)
-    service.execute.return_value = WeatherData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            temperature=17.6,
+            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
         ),
-        temperature=17.6,
-        timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+        saved=True,
     )
     return service
 
@@ -79,16 +85,34 @@ class TestWeatherNowCommand:
         )
         assert result.stderr == ""
 
+    def test_prints_a_note_on_stderr_and_exits_with_0_when_the_query_was_not_saved(
+        self, run_cli, weather_service
+    ):
+        weather_service.execute.return_value = QueryOutcome(
+            result=weather_service.execute.return_value.result, saved=False
+        )
+
+        result = run_cli(["now", "Atlantis"])
+
+        assert result.exit_code == 0
+        assert result.stdout.startswith("Atlantis, Western Cape, ZA\n")
+        assert result.stderr == (
+            "Note: this query could not be saved to the history.\n"
+        )
+
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, weather_service
     ):
-        weather_service.execute.return_value = WeatherData(
-            location="Atlantis",
-            resolved_location=ResolvedLocation(
-                name="Atlantis", region=None, country_code=None
+        weather_service.execute.return_value = QueryOutcome(
+            result=WeatherData(
+                location="Atlantis",
+                resolved_location=ResolvedLocation(
+                    name="Atlantis", region=None, country_code=None
+                ),
+                temperature=17.6,
+                timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
             ),
-            temperature=17.6,
-            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+            saved=True,
         )
 
         result = run_cli(["now", "Atlantis"])

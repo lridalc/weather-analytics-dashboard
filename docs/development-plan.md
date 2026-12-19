@@ -450,12 +450,15 @@ git merge --no-ff feat/4-weather-history-infra -m "feat: merge SQLite history re
 
 **Branch:** `feat/4-weather-history-application`
 
-| Commit | Message                                                              |
-| :----: | -------------------------------------------------------------------- |
-| 1      | `test(application): add history service tests`                       |
-| 2      | `feat(application): implement history retrieval service`             |
-| 3      | `feat(application): extend GetCurrentWeatherService to save queries` |
-| 4      | `chore(application): wire history service dependencies`              |
+| Commit | Message                                                               |
+| :----: | --------------------------------------------------------------------- |
+| 1      | `test(application): add history service tests`                        |
+| 2      | `feat(application): implement history retrieval service`              |
+| 3      | `feat(application): extend GetCurrentWeatherService to save queries`  |
+| 4      | `feat(application): extend GetForecastWeatherService to save queries` |
+| 5      | `chore(application): wire history service dependencies`               |
+
+Commit 4 was added: the history keeps forecasts as well as current weather ([ADR-031](decisions.md#adr-031-history-entries-search-by-place-found-and-retention-per-place)), so the forecast use case saves its queries too. Commits 3 and 4 also change the API response and the CLI output, which say whether the query was saved ([ADR-033](decisions.md#adr-033-history-saving-each-query-in-its-use-case)).
 
 **Merge to develop:**
 ```bash

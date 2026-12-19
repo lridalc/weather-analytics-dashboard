@@ -7,7 +7,10 @@ from unittest.mock import create_autospec
 import pytest
 from fastapi.testclient import TestClient
 
-from weather_analytics_dashboard.application import GetCurrentWeatherService
+from weather_analytics_dashboard.application import (
+    GetCurrentWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     LocationNotFoundError,
@@ -34,13 +37,16 @@ INVALID_LOCATION_MESSAGE = (
 def weather_service():
     """Stand in for the use case, returning the weather of Atlantis (ZA)."""
     service = create_autospec(GetCurrentWeatherService, instance=True)
-    service.execute.return_value = WeatherData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
+    service.execute.return_value = QueryOutcome(
+        result=WeatherData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
+            ),
+            temperature=17.6,
+            timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
         ),
-        temperature=17.6,
-        timestamp=datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC),
+        saved=True,
     )
     return service
 
@@ -71,7 +77,20 @@ class TestGetCurrentWeatherEndpoint:
             },
             "temperature": 17.6,
             "timestamp": "2026-11-28T12:00:00Z",
+            "saved_to_history": True,
         }
+
+    def test_returns_200_saying_the_query_was_not_saved_when_saving_failed(
+        self, api_client, weather_service
+    ):
+        weather_service.execute.return_value = QueryOutcome(
+            result=weather_service.execute.return_value.result, saved=False
+        )
+
+        response = api_client.get("/weather/current", params={"location": "Atlantis"})
+
+        assert response.status_code == 200
+        assert response.json()["saved_to_history"] is False
 
     def test_passes_location_and_country_code_to_the_service_unchanged(
         self, api_client, weather_service
@@ -304,6 +323,7 @@ class TestWiredEndpoint:
             },
             "temperature": 20.3,
             "timestamp": "2026-11-29T16:00:00Z",
+            "saved_to_history": True,
         }
         geocoding_request = httpx_mock.get_requests()[0]
         assert geocoding_request.url.params["countryCode"] == "US"

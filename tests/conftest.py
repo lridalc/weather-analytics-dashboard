@@ -1,6 +1,7 @@
 """Pytest configuration and shared fixtures."""
 
 import logging
+from collections.abc import Callable
 from typing import cast
 
 import pytest
@@ -10,7 +11,11 @@ from fastapi.testclient import TestClient
 
 from weather_analytics_dashboard.config import Settings, get_settings
 from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
-from weather_analytics_dashboard.domain import HistoryEntry, HistoryRepositoryPort
+from weather_analytics_dashboard.domain import (
+    HistoryEntry,
+    HistoryRepositoryPort,
+    HistoryStorageError,
+)
 from weather_analytics_dashboard.presentation.api.app import create_app
 from weather_analytics_dashboard.presentation.cli.main import cli
 
@@ -67,6 +72,31 @@ class FakeHistoryRepository:
             e for e in reversed(self._entries) if e.result.resolved_location in places
         ]
         return tuple(sorted(found, key=lambda e: e.queried_at, reverse=True))
+
+
+class UnavailableHistoryRepository:
+    """Fake of HistoryRepositoryPort whose storage cannot be reached.
+
+    Every call raises the error it was given, as a real repository does when its
+    file cannot be opened. A fake, not a mock, like FakeHistoryRepository: the
+    port has state (ADR-020).
+    """
+
+    def __init__(self, error: HistoryStorageError) -> None:
+        """Initialize the repository with the error every call raises.
+
+        Args:
+            error: What save and get_last raise.
+        """
+        self._error = error
+
+    async def save(self, entry: HistoryEntry) -> None:
+        raise self._error
+
+    async def get_last(
+        self, location: str, country_code: str | None = None
+    ) -> tuple[HistoryEntry, ...]:
+        raise self._error
 
 
 @pytest.fixture(scope="session")
@@ -226,3 +256,14 @@ def in_memory_history_repository() -> HistoryRepositoryPort:
     Typed as the port so mypy checks that the fake still fits it.
     """
     return FakeHistoryRepository(MAX_HISTORY_ENTRIES_PER_PLACE)
+
+
+@pytest.fixture
+def unavailable_history_repository() -> Callable[
+    [HistoryStorageError], HistoryRepositoryPort
+]:
+    """Build a history repository whose every call raises the given error.
+
+    Typed as the port so mypy checks that the fake still fits it.
+    """
+    return UnavailableHistoryRepository

@@ -8,7 +8,10 @@ from unittest.mock import create_autospec
 import pytest
 from click.testing import CliRunner
 
-from weather_analytics_dashboard.application import GetForecastWeatherService
+from weather_analytics_dashboard.application import (
+    GetForecastWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.bootstrap import Container
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
@@ -37,25 +40,28 @@ INVALID_DAYS_MESSAGE = "Invalid value for '--days': must be an integer from 1 to
 def forecast_service():
     """Stand in for the use case, returning a two-day forecast of Atlantis (ZA)."""
     service = create_autospec(GetForecastWeatherService, instance=True)
-    service.execute.return_value = ForecastData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
-        ),
-        daily_forecasts=(
-            DailyForecast(
-                date=date(2026, 12, 6),
-                min_temperature=12.1,
-                max_temperature=19.3,
-                avg_temperature=15.7,
+    service.execute.return_value = QueryOutcome(
+        result=ForecastData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
             ),
-            DailyForecast(
-                date=date(2026, 12, 7),
-                min_temperature=11.0,
-                max_temperature=21.5,
-                avg_temperature=16.2,
+            daily_forecasts=(
+                DailyForecast(
+                    date=date(2026, 12, 6),
+                    min_temperature=12.1,
+                    max_temperature=19.3,
+                    avg_temperature=15.7,
+                ),
+                DailyForecast(
+                    date=date(2026, 12, 7),
+                    min_temperature=11.0,
+                    max_temperature=21.5,
+                    avg_temperature=16.2,
+                ),
             ),
         ),
+        saved=True,
     )
     return service
 
@@ -96,10 +102,14 @@ class TestWeatherForecastCommand:
     def test_leaves_out_region_and_country_code_when_the_provider_does_not_know_them(
         self, run_cli, forecast_service
     ):
+        outcome = forecast_service.execute.return_value
         forecast_service.execute.return_value = replace(
-            forecast_service.execute.return_value,
-            resolved_location=ResolvedLocation(
-                name="Atlantis", region=None, country_code=None
+            outcome,
+            result=replace(
+                outcome.result,
+                resolved_location=ResolvedLocation(
+                    name="Atlantis", region=None, country_code=None
+                ),
             ),
         )
 
@@ -148,6 +158,40 @@ class TestFewerDaysThanRequested:
         assert result.stderr == (
             "Note: 2 of the 3 days requested are shown; "
             "the provider has no data for the rest yet.\n"
+        )
+
+
+class TestNotSaved:
+    """A forecast that could not be saved is shown all the same, with a note."""
+
+    def test_prints_the_forecast_and_a_note_on_stderr_and_exits_with_0(
+        self, run_cli, forecast_service
+    ):
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value, saved=False
+        )
+
+        result = run_cli(["forecast", "Atlantis", "--days=2"])
+
+        assert result.exit_code == 0
+        assert len(result.stdout.splitlines()) == 4  # place, header and two days
+        assert result.stderr == (
+            "Note: this query could not be saved to the history.\n"
+        )
+
+    def test_prints_both_notes_when_days_are_missing_and_saving_failed(
+        self, run_cli, forecast_service
+    ):
+        forecast_service.execute.return_value = replace(
+            forecast_service.execute.return_value, saved=False
+        )
+
+        result = run_cli(["forecast", "Atlantis", "--days=3"])
+
+        assert result.stderr == (
+            "Note: 2 of the 3 days requested are shown; "
+            "the provider has no data for the rest yet.\n"
+            "Note: this query could not be saved to the history.\n"
         )
 
 

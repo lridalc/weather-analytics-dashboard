@@ -6,7 +6,10 @@ from unittest.mock import create_autospec
 import pytest
 from fastapi.testclient import TestClient
 
-from weather_analytics_dashboard.application import GetForecastWeatherService
+from weather_analytics_dashboard.application import (
+    GetForecastWeatherService,
+    QueryOutcome,
+)
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     DailyForecast,
@@ -35,25 +38,28 @@ INVALID_DAYS_MESSAGE = "Invalid parameter 'days': must be an integer from 1 to 1
 def forecast_service():
     """Stand in for the use case, returning a two-day forecast of Atlantis (ZA)."""
     service = create_autospec(GetForecastWeatherService, instance=True)
-    service.execute.return_value = ForecastData(
-        location="Atlantis",
-        resolved_location=ResolvedLocation(
-            name="Atlantis", region="Western Cape", country_code="ZA"
-        ),
-        daily_forecasts=(
-            DailyForecast(
-                date=date(2026, 12, 6),
-                min_temperature=12.1,
-                max_temperature=19.3,
-                avg_temperature=15.7,
+    service.execute.return_value = QueryOutcome(
+        result=ForecastData(
+            location="Atlantis",
+            resolved_location=ResolvedLocation(
+                name="Atlantis", region="Western Cape", country_code="ZA"
             ),
-            DailyForecast(
-                date=date(2026, 12, 7),
-                min_temperature=11.0,
-                max_temperature=21.5,
-                avg_temperature=16.2,
+            daily_forecasts=(
+                DailyForecast(
+                    date=date(2026, 12, 6),
+                    min_temperature=12.1,
+                    max_temperature=19.3,
+                    avg_temperature=15.7,
+                ),
+                DailyForecast(
+                    date=date(2026, 12, 7),
+                    min_temperature=11.0,
+                    max_temperature=21.5,
+                    avg_temperature=16.2,
+                ),
             ),
         ),
+        saved=True,
     )
     return service
 
@@ -96,7 +102,20 @@ class TestGetForecastWeatherEndpoint:
                     "avg_temperature": 16.2,
                 },
             ],
+            "saved_to_history": True,
         }
+
+    def test_returns_200_saying_the_forecast_was_not_saved_when_saving_failed(
+        self, api_client, forecast_service
+    ):
+        forecast_service.execute.return_value = QueryOutcome(
+            result=forecast_service.execute.return_value.result, saved=False
+        )
+
+        response = api_client.get("/weather/forecast", params={"location": "Atlantis"})
+
+        assert response.status_code == 200
+        assert response.json()["saved_to_history"] is False
 
     def test_passes_location_days_and_country_code_to_the_service_unchanged(
         self, api_client, forecast_service
@@ -337,6 +356,7 @@ class TestWiredEndpoint:
                     "avg_temperature": 21.2,
                 },
             ],
+            "saved_to_history": True,
         }
         forecast_request = httpx_mock.get_requests()[1]
         assert forecast_request.url.params["forecast_days"] == "2"
