@@ -106,7 +106,7 @@ Served by the same application as the API, at the root URL (`/`).
 ### Reliability
 - Graceful API failure handling
 - Retry with exponential backoff for transient errors
-- Cache fallback strategy
+- A failed request is never cached, and expired cache data is never served
 
 ### Maintainability
 - Clean architecture
@@ -149,7 +149,8 @@ Served by the same application as the API, at the root URL (`/`).
 | `RATE_LIMIT_RPM`              | Max requests per minute   | 250             |
 | `CACHE_TTL_WEATHER_SECONDS`   | Weather TTL (seconds)     | 300             |
 | `CACHE_TTL_GEOCODING_SECONDS` | Geocoding TTL (seconds)   | 604800          |
-| `CACHE_MAX_SIZE`              | Max cache entries         | 100             |
+| `CACHE_MAX_SIZE_WEATHER`      | Weather cache entries     | 100             |
+| `CACHE_MAX_SIZE_GEOCODING`    | Geocoding cache entries   | 100             |
 | `REQUEST_TIMEOUT_SECONDS`     | Request timeout seconds   | 10              |
 | `RETRY_MAX_ATTEMPTS`          | Retries after the first   | 2               |
 | `RETRY_INITIAL_WAIT_SECONDS`  | Initial backoff (seconds) | 1               |
@@ -165,7 +166,7 @@ Served by the same application as the API, at the root URL (`/`).
 | --------------------------- | ------------------------------------ |
 | Rate limiting               | Cache aggressively                   |
 | Transient API failures      | Retry with exponential backoff       |
-| Extended API downtime       | Return cached data if available      |
+| Extended API downtime       | Retry, then a clear error            |
 | Memory growth               | FIFO eviction                        |
 | Geocoding logic duplication | Shared geocoding service             |
 | Interfaces diverging        | API, CLI and web share the use cases |
