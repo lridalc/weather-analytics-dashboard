@@ -305,7 +305,7 @@ class DailyForecast:
 class ForecastData:
     location: str                         # as requested
     resolved_location: ResolvedLocation   # as found by the provider
-    daily_forecasts: tuple[DailyForecast, ...]  # in date order, starting today
+    daily_forecasts: tuple[DailyForecast, ...]  # in date order, from the local today
 
 class HistoryEntry:
     queried_at: datetime                  # when the query was made, in UTC
@@ -314,7 +314,7 @@ class HistoryEntry:
 
 Every domain model is immutable (a frozen dataclass with slots), and the days of a forecast are a tuple, so a model can be shared, for example by a cache serving several requests, without copies.
 
-A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
+A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast answered from the cache keeps the days it was given: for up to the cache's lifetime after local midnight, it still starts on the day before. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
 
 A history entry keeps when a query was made and what it returned. The location as requested and the place found are already in the result, so the entry does not repeat them, and the kind of query is the kind of result: current weather and forecasts are both kept. The time of the query is not the time of the data, which is the provider's.
 
