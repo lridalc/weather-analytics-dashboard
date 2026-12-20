@@ -14,29 +14,49 @@ from weather_analytics_dashboard.config.constants import (
     MIN_FORECAST_DAYS,
 )
 
+# Line separator (Zl) and paragraph separator (Zp).
+_SEPARATOR_CATEGORIES = frozenset({"Zl", "Zp"})
+
+# Zero-width non-joiner (Persian names) and joiner (Indic scripts): the only format
+# characters (Cf) a place name may need.
+_JOINERS = frozenset({"\u200c", "\u200d"})
+
 
 class InvalidInputError(ValueError):
     """Raised when user input breaks one of the shared rules."""
 
 
 def normalize_location(location: str) -> str:
-    """Return the location without surrounding spaces.
+    """Return the location composed (NFC) and without surrounding spaces.
 
-    Control characters are rejected: no place name has them, and a newline or an
-    escape sequence would reach the logs and the terminal as they are.
+    Composing gives one spelling to a name typed with combining marks ("u" plus a
+    diaeresis for "ü"), so the history and the caches see a single place.
+
+    Control characters, line and paragraph separators and invisible format
+    characters are rejected: no place name needs them, and they would reach the logs
+    and the terminal as they are, breaking a line, reversing how the rest of it is
+    shown (a bidi override) or hiding inside a name that looks right. The two joiners
+    are the exception: they are part of the spelling of real names.
 
     Raises:
         InvalidInputError: If it is blank or longer than MAX_LOCATION_LENGTH once
-            stripped, or if it contains control characters.
+            composed and stripped, or if it contains any of the rejected characters.
     """
-    stripped = location.strip()
+    stripped = unicodedata.normalize("NFC", location).strip()
     if not 1 <= len(stripped) <= MAX_LOCATION_LENGTH:
         raise InvalidInputError(
             f"must have 1 to {MAX_LOCATION_LENGTH} characters, "
             "not counting surrounding spaces"
         )
-    if any(unicodedata.category(char) == "Cc" for char in stripped):
+    categories = {unicodedata.category(char) for char in stripped}
+    if "Cc" in categories:
         raise InvalidInputError("must not contain control characters")
+    if categories & _SEPARATOR_CATEGORIES:
+        raise InvalidInputError("must not contain line separators")
+    if any(
+        unicodedata.category(char) == "Cf" and char not in _JOINERS for char in stripped
+    ):
+        raise InvalidInputError("must not contain invisible formatting characters")
     return stripped
 
 

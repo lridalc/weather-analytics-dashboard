@@ -592,6 +592,8 @@ make test
 
 ## ⚙️ Configuration
 
+Settings are read from the environment or from a `.env` file in the working directory (start from `.env.example`). A name in the `.env` file that is not in this table stops the startup with an error that names it.
+
 | Variable                      | Required | Default         |
 | ----------------------------- | :------: | --------------- |
 | `RATE_LIMIT_RPM`              | ❌       | 250             |

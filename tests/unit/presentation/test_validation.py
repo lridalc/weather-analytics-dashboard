@@ -22,12 +22,47 @@ class TestNormalizeLocation:
         with pytest.raises(InvalidInputError, match="control characters"):
             normalize_location(location)
 
-    def test_accepts_format_characters_used_in_real_names(self):
-        # The zero-width non-joiner is part of the correct spelling of many
-        # Persian names, so only control characters are rejected.
-        location = "Mazandaran‌"
+    @pytest.mark.parametrize(
+        "location",
+        ["\u202eLondon", "Lon\u2066don", "Lon\u200bdon", "\ufeffLondon"],
+        ids=[
+            "right_to_left_override",
+            "isolate",
+            "zero_width_space",
+            "byte_order_mark",
+        ],
+    )
+    def test_rejects_invisible_format_characters(self, location):
+        # A bidi override reverses how the rest of the line is shown in the
+        # terminal and the logs; the others hide inside a name that looks right.
+        with pytest.raises(InvalidInputError, match="invisible"):
+            normalize_location(location)
 
+    @pytest.mark.parametrize(
+        "location",
+        ["Lon\u2028don", "Lon\u2029don"],
+        ids=["line_separator", "paragraph_separator"],
+    )
+    def test_rejects_line_and_paragraph_separators(self, location):
+        # Some log viewers and terminals break the line at them, like at "\n".
+        with pytest.raises(InvalidInputError, match="line separators"):
+            normalize_location(location)
+
+    @pytest.mark.parametrize(
+        "location",
+        ["Mazandaran\u200c", "Kar\u200dnataka"],
+        ids=["zero_width_non_joiner", "zero_width_joiner"],
+    )
+    def test_accepts_the_joiners_used_in_real_names(self, location):
+        # The zero-width non-joiner is part of the correct spelling of many
+        # Persian names, and the joiner shapes letters in Indic scripts: they are
+        # the only format characters let through.
         assert normalize_location(f" {location} ") == location
+
+    def test_composes_a_name_typed_in_decomposed_form(self):
+        # "ü" may arrive as "u" plus a combining diaeresis (pasted text, macOS):
+        # composed, it reaches the history and the caches as one spelling.
+        assert normalize_location("Zu\u0308rich") == "Z\u00fcrich"
 
 
 class TestNormalizeCountryCode:

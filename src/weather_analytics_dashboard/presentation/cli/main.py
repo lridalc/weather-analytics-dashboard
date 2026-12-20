@@ -60,6 +60,8 @@ _EXIT_CODES_HELP = "\b\nExit codes:\n  0  success\n" + "".join(
     for code, exit_code in sorted(EXIT_CODES.items(), key=lambda item: item[1])
 )
 
+_INVALID_CONFIGURATION_MESSAGE = "Invalid configuration. See the messages above."
+
 # Forecast table: an ISO date, then temperatures wide enough for a negative value
 # with one decimal (-12.3) and a space.
 _DATE_COLUMN_WIDTH = len("YYYY-MM-DD")
@@ -213,9 +215,12 @@ def _run_query[T](
     except DomainError as exc:
         _log_domain_error(exc)
         _fail(exc)
-    except ConfigurationError as exc:
-        # get_settings() has already logged what is wrong; a traceback adds nothing.
-        _fail(exc)
+    except ConfigurationError:
+        # get_settings() has already logged what is wrong, so the last line points
+        # there instead of calling the user's own mistake unexpected. A traceback
+        # adds nothing.
+        click.echo(f"Error: {_INVALID_CONFIGURATION_MESSAGE}", err=True)
+        raise click.exceptions.Exit(EXIT_CODES[ErrorCode.INTERNAL_ERROR]) from None
     except Exception as exc:
         logger.exception("Unexpected error while running the command")
         _fail(exc)
