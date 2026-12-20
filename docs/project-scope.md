@@ -146,6 +146,8 @@ Served by the same application as the API, at the root URL (`/`).
 
 | Variable                      | Description               | Default         |
 | ----------------------------- | ------------------------- | --------------- |
+| `WEATHER_API_URL`             | Weather API base URL      | https://api.open-meteo.com/v1           |
+| `GEOCODING_API_URL`           | Geocoding API base URL    | https://geocoding-api.open-meteo.com/v1 |
 | `RATE_LIMIT_RPM`              | Max requests per minute   | 250             |
 | `CACHE_TTL_WEATHER_SECONDS`   | Weather TTL (seconds)     | 300             |
 | `CACHE_TTL_GEOCODING_SECONDS` | Geocoding TTL (seconds)   | 604800          |

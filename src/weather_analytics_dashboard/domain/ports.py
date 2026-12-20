@@ -52,8 +52,10 @@ class WeatherProviderPort(Protocol):
                 country (e.g., "ES"), or None to search everywhere.
 
         Returns:
-            ForecastData: One daily forecast per day, starting today. The last
-                days are missing if the provider has no data for them yet.
+            ForecastData: One daily forecast per day, starting on the location's
+                today when the answer was produced, which a cache may hand on
+                shortly after local midnight. The last days are missing if the
+                provider has no data for them yet.
 
         Raises:
             LocationNotFoundError: If the location cannot be resolved.

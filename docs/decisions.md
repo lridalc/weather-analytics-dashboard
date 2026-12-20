@@ -33,7 +33,7 @@
 
 Each ADR follows this structure:
 
-- **Status:** Accepted / Deprecated / Superseded
+- **Status:** Accepted / Deprecated / Superseded, with any later change: Amended, Extended, Clarified or Corrected, naming the ADR that made it
 - **Context:** Why we need to decide this
 - **Decision:** What we chose
 - **Consequences:** Positive and negative outcomes
@@ -58,7 +58,7 @@ Each ADR follows this structure:
 | ADR-009 | Resilience     | Retry strategy                   | Tenacity with exponential backoff  | [🔗](#adr-009-retry-tenacity-with-exponential-backoff) |
 | ADR-010 | Data           | Database                         | SQLite + aiosqlite                 | [🔗](#adr-010-local-persistence-sqlite-vs-postgresql) |
 | ADR-011 | Data           | Database access pattern          | Repository pattern                 | [🔗](#adr-011-database-access-repository-pattern) |
-| ADR-012 | Data           | Domain vs ORM models             | Separate (Pydantic ≠ SQLAlchemy)   | [🔗](#adr-012-domain-vs-orm-separate-models) |
+| ADR-012 | Data           | Domain vs ORM models             | Separate (dataclass ≠ SQLAlchemy)  | [🔗](#adr-012-domain-vs-orm-separate-models) |
 | ADR-013 | Cache          | Cache type                       | In-memory cache                    | [🔗](#adr-013-cache-type-in-memory-cache-vs-external-cache) |
 | ADR-014 | Cache          | Cache application method         | Decorator pattern                  | [🔗](#adr-014-cache-application-decorator-pattern) |
 | ADR-015 | Cache          | Cache eviction                   | FIFO + TTL                         | [🔗](#adr-015-cache-eviction-strategy-fifo--ttl) |
@@ -84,6 +84,8 @@ Each ADR follows this structure:
 | ADR-035 | Cache          | Weather cache details            | Exact key, no expired data         | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
 | ADR-036 | Config         | Unknown variables                | Rejected in the .env file          | [🔗](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
 | ADR-037 | Architecture   | Entry points and composition     | Entry points hand bootstrap in     | [🔗](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces) |
+| ADR-038 | Architecture   | Module layout as built           | Folders named after their content  | [🔗](#adr-038-module-layout-as-built) |
+| ADR-039 | Testing        | Test database and smoke tests    | SQLite on a file, smoke run once   | [🔗](#adr-039-testing-sqlite-on-a-file-and-the-smoke-tests) |
 
 ---
 
@@ -179,7 +181,7 @@ If CPU-bound workloads dominate execution time.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) (the domain models are frozen dataclasses) and [ADR-038](#adr-038-module-layout-as-built) (input rules are plain functions shared by every interface; Pydantic stays at the boundaries).
 
 ### Context
 
@@ -594,7 +596,7 @@ If model duplication becomes excessive.
 
 ### Status
 
-Accepted
+Accepted. Clarified by [ADR-035](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails): the weather cache never serves expired data when the provider fails.
 
 ### Context
 
@@ -711,7 +713,7 @@ If cache miss rate becomes unacceptable.
 
 ### Status
 
-Accepted. Amended by [ADR-036](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup): an unknown variable in the `.env` file stops the startup.
+Accepted. Amended by [ADR-036](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup): an unknown variable in the `.env` file stops the startup. Amended by [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy): the history file is set with `HISTORY_DATABASE_PATH`.
 
 ### Context
 
@@ -852,7 +854,7 @@ If deploying to production or multiple environments.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-028](#adr-028-error-mapping-in-the-presentation-layer) (no error mapping in the application layer) and [ADR-039](#adr-039-testing-sqlite-on-a-file-and-the-smoke-tests) (SQLite tests on a file, and what the smoke tests check).
 
 ### Context
 
@@ -1128,7 +1130,7 @@ Infrastructure → Decorators → Application Services → Presentation wiring
 
 ### Status
 
-Accepted. Directory structure extended by [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) (`presentation/web/`). Amended by [ADR-037](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces): presentation never imports the composition root, and `config` may be used by every layer except the domain.
+Accepted. Directory structure extended by [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) (`presentation/web/`). Amended by [ADR-037](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces): presentation never imports the composition root, and `config` may be used by every layer except the domain. Amended by [ADR-035](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) and [ADR-038](#adr-038-module-layout-as-built): the directory tree as built.
 
 ### Context
 
@@ -1434,7 +1436,7 @@ If users need non-English input or output (a configurable query language), or a 
 
 ### Status
 
-Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code). Amended by [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (history storage errors).
+Accepted. Amends [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) (where domain exceptions are mapped, and one new error code). Amended by [ADR-031](#adr-031-history-entries-search-by-place-found-and-retention-per-place) (history storage errors). Error names changed by [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit): `WeatherProvider*` became `Provider*`.
 
 ### Context
 
@@ -1830,6 +1832,7 @@ ADR-013 and ADR-014 fix the weather cache as a decorator over `WeatherProviderPo
 - A `.env` with `CACHE_MAX_SIZE` stops the startup until the old name is removed. Set as a system environment variable, it is silently ignored and the geocoding cache goes back to 100 entries
 - The cache is per process and lost on restart (ADR-013)
 - Two simultaneous requests for the same missing key both reach the provider
+- For up to the TTL after local midnight, a cached forecast still starts on the day before: the cache does not know the location's time zone
 
 ### When to Revisit
 
@@ -1920,6 +1923,83 @@ If a third kind of entry point needs a different graph (then give it its own bui
 
 ---
 
+## ADR-038: Module Layout as Built
+
+### Status
+
+Accepted. Amends [ADR-023](#adr-023-module-organization--naming-convention) (the directory tree) and [ADR-003](#adr-003-data-validation-pydantic-v2) (where input rules live).
+
+### Context
+
+ADR-023 drew the tree before the code existed: `infrastructure/cache/`, `infrastructure/persistence/` and `presentation/cli/commands/`. The code grew differently, and the README sends readers to ADR-023 for the layout. ADR-035 already placed the weather cache next to the provider it wraps. ADR-003 chose Pydantic for all validation, but the CLI has no Pydantic models to validate with.
+
+### Decision
+
+- **`infrastructure/history/`**, not `persistence/`: infrastructure folders are named after what they hold (`geocoding/`, `http/`, `weather_providers/`, `history/`), not after the technique
+- **Caches next to what they cache:** the weather cache in `weather_providers/` (ADR-035) and the geocoding cache inside the geocoding service. No `cache/` folder
+- **The CLI in one module**, `presentation/cli/main.py`, while it fits: its three commands share validation, error handling and closing
+- **Input rules as plain functions** in `presentation/validation.py`, shared by the API, the CLI and the web dashboard. Pydantic stays at the boundaries that have models: API schemas, settings and payloads
+
+### Rationale
+
+- A folder named after its content says where a new file goes; `persistence/` would have held one repository
+- Splitting three small commands into a package adds imports and no clarity (YAGNI)
+- One set of rules for every interface keeps the same input from being accepted by one and rejected by another
+
+### Consequences
+
+**Positive:**
+
+- The tree in the README matches the code, and the rule for new folders is written down
+
+**Negative:**
+
+- `cli/main.py` will have to be split if the CLI grows well beyond its three commands
+
+### When to Revisit
+
+If the CLI gets more commands or subgroups (then `cli/commands/`), or if a second kind of storage appears (then group the storage adapters).
+
+---
+
+## ADR-039: Testing: SQLite on a File, and the Smoke Tests
+
+### Status
+
+Accepted. Amends [ADR-020](#adr-020-testing-strategy-layered-testing-approach) (the test database and what the smoke tests check).
+
+### Context
+
+ADR-020 runs the persistence tests on an in-memory SQLite database and has the smoke tests check that the app can be created with its complete dependency graph. In phase 11.2 the repository started to create its folder, file and table on first use, which an in-memory database cannot show. Building the graph opens the HTTP client and the database engine, which the smoke tests should not do.
+
+### Decision
+
+- **SQLite tests use a file in `tmp_path`**, never `:memory:`, so they check that the file is created on first use and that data survives a new engine
+- **Smoke tests stay minimal:** the CLI script starts and the app is created, without running its lifespan. The full graph is built by the lifespan and bootstrap tests
+- **Smoke tests run once**, as the first and fastest phase of `make ci` and CI, and are left out of the integration phase
+
+### Rationale
+
+- An in-memory database disappears with its connection: the behaviors that matter for a file on disk cannot be tested on it
+- `tmp_path` keeps every test isolated and leaves nothing behind
+- A smoke test that built the graph would fail for reasons the bootstrap tests already report better
+
+### Consequences
+
+**Positive:**
+
+- The tests cover what users meet: a missing folder, a new file, data kept between runs
+
+**Negative:**
+
+- File-based tests are slightly slower than in-memory ones
+
+### When to Revisit
+
+If the history moves to another database (then test against that engine).
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1993,6 +2073,7 @@ If a third kind of entry point needs a different graph (then give it its own bui
 | 2026-04-12 | ADR-022 | Composition root (manual DI)                      | Accepted   | [🔗](#adr-022-dependency-injection-strategy-composition-root-manual-di) |
 | 2026-04-12 | ADR-023 | Layer-first module organization                   | Accepted   | [🔗](#adr-023-module-organization--naming-convention) |
 | 2026-04-19 | ADR-024 | Open-Meteo (no API key) as MVP weather provider   | Accepted   | [🔗](#adr-024-mvp-weather-provider-selection) |
+| 2026-04-19 | ADR-021 | Global quota protection                           | Amended    | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |
 | 2026-11-09 | ADR-025 | Jinja2 + HTMX web dashboard                       | Accepted   | [🔗](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) |
 | 2026-11-09 | ADR-026 | Docker + Docker Compose                           | Accepted   | [🔗](#adr-026-containerization-docker-with-docker-compose) |
 | 2026-11-09 | ADR-019 | No Docker Initially                               | Superseded | [🔗](#adr-019-containerization-no-docker-initially) |
@@ -2022,3 +2103,10 @@ If a third kind of entry point needs a different graph (then give it its own bui
 | 2026-12-20 | ADR-037 | Entry points hand the composition root in        | Accepted   | [🔗](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces) |
 | 2026-12-20 | ADR-022 | Composition root (manual DI)                      | Amended    | [🔗](#adr-022-dependency-injection-strategy-composition-root-manual-di) |
 | 2026-12-20 | ADR-023 | Layer-first module organization                   | Amended    | [🔗](#adr-023-module-organization--naming-convention) |
+| 2026-12-20 | ADR-038 | Module layout as built                           | Accepted   | [🔗](#adr-038-module-layout-as-built) |
+| 2026-12-20 | ADR-039 | SQLite tests on a file, smoke tests run once      | Accepted   | [🔗](#adr-039-testing-sqlite-on-a-file-and-the-smoke-tests) |
+| 2026-12-20 | ADR-003 | Pydantic v2 for data validation                   | Amended    | [🔗](#adr-003-data-validation-pydantic-v2) |
+| 2026-12-20 | ADR-013 | In-memory cache                                   | Clarified  | [🔗](#adr-013-cache-type-in-memory-cache-vs-external-cache) |
+| 2026-12-20 | ADR-020 | Layered testing approach                          | Amended    | [🔗](#adr-020-testing-strategy-layered-testing-approach) |
+| 2026-12-20 | ADR-023 | Layer-first module organization                   | Amended    | [🔗](#adr-023-module-organization--naming-convention) |
+| 2026-12-20 | ADR-028 | Error mapping in the presentation layer           | Amended    | [🔗](#adr-028-error-mapping-in-the-presentation-layer) |

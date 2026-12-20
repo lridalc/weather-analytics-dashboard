@@ -96,7 +96,9 @@ class CachedWeatherProvider:
             country_code: ISO-3166-1 alpha-2 code to restrict the search, or None.
 
         Returns:
-            ForecastData: One daily forecast per day, starting today.
+            ForecastData: One daily forecast per day, starting on the location's
+                today when the provider answered: up to the TTL after local
+                midnight, a cached forecast still starts on the day before.
 
         Raises:
             ProviderError: Whatever the wrapped provider raises; never cached.

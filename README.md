@@ -7,7 +7,7 @@
 [![Architecture](https://img.shields.io/badge/architecture-clean%20architecture-blue)](docs/architecture.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A production-style weather data service with intelligent caching, query history, and three interfaces (REST API, CLI and web dashboard), runnable locally or with Docker. Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
+A production-style weather data service with intelligent caching, query history, and three interfaces: REST API and CLI today, web dashboard planned (v0.7.0). Runs locally; Docker is planned (v0.8.0). Built to demonstrate **clean architecture, async Python, and real-world backend patterns**.
 
 > [!IMPORTANT]
 > 🚧 **PROJECT STATUS:** v0.5.0 released: current weather, daily forecast and query history through the API (`/weather/current`, `/weather/forecast`, `/weather/history`) and the CLI (`weather now`, `weather forecast`, `weather history`), with retries for transient provider failures and a global rate limit. Next: caching layer (v0.6.0).
@@ -15,7 +15,7 @@ A production-style weather data service with intelligent caching, query history,
 [![CI Pipeline](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml/badge.svg)](https://github.com/lridalc/weather-analytics-dashboard/actions/workflows/ci.yaml)
 
 > [!NOTE]
-> OpenWeatherMap was initially considered as first weather provider, but Open-Meteo has been selected as the preferred provider to simplify the MVP, as it does not require an API key. See [ADR-024](docs/decisions.md/#adr-024-mvp-weather-provider-selection).
+> OpenWeatherMap was initially considered as first weather provider, but Open-Meteo has been selected as the preferred provider to simplify the MVP, as it does not require an API key. See [ADR-024](docs/decisions.md#adr-024-mvp-weather-provider-selection).
 
 ---
 
@@ -247,9 +247,9 @@ Logs go to stderr, so the output can be piped on its own; set `LOG_LEVEL=WARNING
 
 ---
 
-### 📊 Web Dashboard
+### 📊 Web Dashboard (planned, v0.7.0)
 
-Served at `http://localhost:8000/` by the same application as the API:
+To be served at `http://localhost:8000/` by the same application as the API:
 
 - Current weather search
 - Forecast chart (min, max and avg per day)
@@ -362,7 +362,7 @@ This logic is **fully encapsulated inside the provider adapter**, keeping the do
 
 ## 📁 Project Structure
 
-The code follows clean architecture, with the layers and naming defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention): `domain` depends on nothing, `bootstrap.py` wires the layers together, and only the entry points (`main.py`, `__main__.py`) hand it to the interfaces.
+The code follows clean architecture, with the layers and naming defined in [ADR-023](docs/decisions.md#adr-023-module-organization--naming-convention): `domain` depends on nothing, `bootstrap.py` wires the layers together, and only the entry points (`main.py`, `__main__.py`) hand it to the interfaces.
 
 ```bash
 .
@@ -594,10 +594,12 @@ make test
 
 ## ⚙️ Configuration
 
-Settings are read from the environment or from a `.env` file in the working directory (start from `.env.example`). A name in the `.env` file that is not in this table stops the startup with an error that names it.
+Settings are read from the environment or from a `.env` file in the working directory (start from `.env.example`). A name in the `.env` file that is not in this table stops the startup with an error that names it. The two provider URLs must be `http` or `https` with a host; a trailing slash is dropped.
 
 | Variable                      | Required | Default         |
 | ----------------------------- | :------: | --------------- |
+| `WEATHER_API_URL`             | ❌       | https://api.open-meteo.com/v1           |
+| `GEOCODING_API_URL`           | ❌       | https://geocoding-api.open-meteo.com/v1 |
 | `RATE_LIMIT_RPM`              | ❌       | 250             |
 | `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300             |
 | `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
