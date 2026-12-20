@@ -16,6 +16,7 @@ from weather_analytics_dashboard.infrastructure.weather_providers import (
 )
 
 TTL_SECONDS = 300
+MAX_SIZE = 10
 LONDON = ResolvedLocation(name="London", region="England", country_code="GB")
 
 
@@ -91,7 +92,9 @@ def clock() -> FakeClock:
 @pytest.fixture
 def cached(provider, clock) -> CachedWeatherProvider:
     """Build the decorator around the fake provider."""
-    return CachedWeatherProvider(provider, ttl_seconds=TTL_SECONDS, clock=clock)
+    return CachedWeatherProvider(
+        provider, ttl_seconds=TTL_SECONDS, max_size=MAX_SIZE, clock=clock
+    )
 
 
 class TestHits:
@@ -203,6 +206,16 @@ class TestErrors:
 
         assert raised.value is error
 
+    async def test_an_expired_entry_is_not_served_when_the_provider_fails(
+        self, cached, provider, clock
+    ):
+        await cached.get_current_weather("London")
+        clock.now += TTL_SECONDS
+        provider.error = ProviderUnavailableError("down")
+
+        with pytest.raises(ProviderUnavailableError):
+            await cached.get_current_weather("London")
+
     async def test_an_error_is_not_cached(self, cached, provider):
         provider.error = ProviderUnavailableError("down")
         with pytest.raises(ProviderUnavailableError):
@@ -219,9 +232,100 @@ class TestDisabled:
     """A TTL of 0 turns the cache off."""
 
     async def test_every_request_reaches_the_provider(self, provider, clock):
-        cached = CachedWeatherProvider(provider, ttl_seconds=0, clock=clock)
+        cached = CachedWeatherProvider(
+            provider, ttl_seconds=0, max_size=MAX_SIZE, clock=clock
+        )
 
         await cached.get_current_weather("London")
         await cached.get_current_weather("London")
 
         assert len(provider.current_calls) == 2
+
+
+class TestEviction:
+    """A full cache makes room by dropping the oldest entry (FIFO, ADR-015)."""
+
+    @staticmethod
+    def make_cached(provider, clock, max_size: int) -> CachedWeatherProvider:
+        """Build a decorator that holds at most max_size entries."""
+        return CachedWeatherProvider(
+            provider, ttl_seconds=TTL_SECONDS, max_size=max_size, clock=clock
+        )
+
+    @staticmethod
+    def asked(provider) -> list[str]:
+        """Return the locations that reached the provider, in order."""
+        return [location for location, _ in provider.current_calls]
+
+    async def test_a_full_cache_evicts_the_oldest_entry(self, provider, clock):
+        cached = self.make_cached(provider, clock, max_size=2)
+
+        for location in ["London", "Madrid", "Paris"]:
+            await cached.get_current_weather(location)
+        await cached.get_current_weather("Madrid")  # Newer than London: kept
+        await cached.get_current_weather("London")  # The oldest: evicted
+
+        assert self.asked(provider) == ["London", "Madrid", "Paris", "London"]
+
+    async def test_a_read_does_not_protect_an_entry_from_eviction(
+        self, provider, clock
+    ):
+        cached = self.make_cached(provider, clock, max_size=2)
+
+        for location in ["London", "Madrid", "London", "Paris"]:
+            await cached.get_current_weather(location)
+        await cached.get_current_weather("London")  # FIFO evicted it; LRU would not
+
+        assert self.asked(provider) == ["London", "Madrid", "Paris", "London"]
+
+    async def test_refreshing_an_expired_entry_keeps_the_valid_ones(
+        self, provider, clock
+    ):
+        cached = self.make_cached(provider, clock, max_size=2)
+        await cached.get_current_weather("London")
+        clock.now += TTL_SECONDS - 1
+        await cached.get_current_weather("Madrid")
+        clock.now += 1
+
+        await cached.get_current_weather("London")  # Expired: fetched again
+        await cached.get_current_weather("Madrid")  # Still valid: no new fetch
+
+        assert self.asked(provider) == ["London", "Madrid", "London"]
+
+    async def test_a_refreshed_entry_counts_as_the_newest(self, provider, clock):
+        cached = self.make_cached(provider, clock, max_size=3)
+        await cached.get_current_weather("London")
+        clock.now += TTL_SECONDS - 1
+        await cached.get_current_weather("Madrid")
+        clock.now += 1
+        await cached.get_current_weather("London")  # Refreshed: newer than Madrid
+
+        await cached.get_current_weather("Paris")
+        await cached.get_current_weather("Oslo")  # Full: must evict Madrid
+        await cached.get_current_weather("London")
+
+        assert self.asked(provider) == ["London", "Madrid", "London", "Paris", "Oslo"]
+
+    async def test_a_cache_of_one_entry_keeps_only_the_latest(self, provider, clock):
+        cached = self.make_cached(provider, clock, max_size=1)
+
+        for location in ["London", "Madrid", "London"]:
+            await cached.get_current_weather(location)
+
+        assert self.asked(provider) == ["London", "Madrid", "London"]
+
+
+class TestInvalidBounds:
+    """The decorator refuses sizes and lifetimes that would break it."""
+
+    @pytest.mark.parametrize("max_size", [0, -1])
+    def test_a_max_size_below_one_is_rejected(self, provider, max_size):
+        with pytest.raises(ValueError, match="max_size"):
+            CachedWeatherProvider(provider, ttl_seconds=TTL_SECONDS, max_size=max_size)
+
+    def test_a_negative_ttl_is_rejected(self, provider):
+        with pytest.raises(ValueError, match="ttl_seconds"):
+            CachedWeatherProvider(provider, ttl_seconds=-1, max_size=MAX_SIZE)
+
+    def test_the_smallest_valid_bounds_are_accepted(self, provider):
+        CachedWeatherProvider(provider, ttl_seconds=0, max_size=1)

@@ -10,7 +10,8 @@ from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .constants import (
-    DEFAULT_CACHE_MAX_SIZE,
+    DEFAULT_CACHE_MAX_SIZE_GEOCODING,
+    DEFAULT_CACHE_MAX_SIZE_WEATHER,
     DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
     DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
@@ -86,10 +87,17 @@ class Settings(BaseSettings):
         ge=0,
     )
 
-    cache_max_size: int = Field(
-        default=DEFAULT_CACHE_MAX_SIZE,
-        title="Cache max size",
-        description="Maximum number of entries in the cache (FIFO eviction)",
+    cache_max_size_weather: int = Field(
+        default=DEFAULT_CACHE_MAX_SIZE_WEATHER,
+        title="Weather data cache max size",
+        description="Maximum number of entries in the weather cache (FIFO eviction)",
+        ge=1,
+    )
+
+    cache_max_size_geocoding: int = Field(
+        default=DEFAULT_CACHE_MAX_SIZE_GEOCODING,
+        title="Geocoding data cache max size",
+        description="Maximum number of entries in the geocoding cache (FIFO eviction)",
         ge=1,
     )
 

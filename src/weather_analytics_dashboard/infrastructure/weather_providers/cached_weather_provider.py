@@ -41,6 +41,7 @@ class CachedWeatherProvider:
         self,
         provider: WeatherProviderPort,
         ttl_seconds: int,
+        max_size: int,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Initialize the decorator.
@@ -48,10 +49,19 @@ class CachedWeatherProvider:
         Args:
             provider: Provider to ask when the cache has no valid answer.
             ttl_seconds: Seconds an entry stays valid (0 disables the cache).
+            max_size: Maximum number of cached entries.
             clock: Returns the current time in seconds, never going backwards.
+
+        Raises:
+            ValueError: If ttl_seconds is negative or max_size is below 1.
         """
+        if ttl_seconds < 0:
+            raise ValueError(f"ttl_seconds must not be negative, got {ttl_seconds}")
+        if max_size < 1:
+            raise ValueError(f"max_size must be at least 1, got {max_size}")
         self._provider = provider
         self._ttl_seconds = ttl_seconds
+        self._max_size = max_size
         self._clock = clock
         self._cache: dict[_CacheKey, _CacheEntry] = {}
 
@@ -106,8 +116,22 @@ class CachedWeatherProvider:
             return cast(T, entry.value)
 
         value = await fetch()
-        if self._ttl_seconds > 0:
-            self._cache[key] = _CacheEntry(
-                value=value, expires_at=self._clock() + self._ttl_seconds
-            )
+        self._store(key, value)
         return value
+
+    def _store(self, key: _CacheKey, value: WeatherData | ForecastData) -> None:
+        """Cache an answer for the TTL, evicting the oldest entry if the cache is full.
+
+        A TTL of 0 disables the cache. Eviction is FIFO (ADR-015): dicts keep
+        insertion order, so the first key is the oldest.
+        """
+        if self._ttl_seconds == 0:
+            return
+        # Re-inserting moves a refreshed key to the end, and frees its slot first.
+        self._cache.pop(key, None)
+        if len(self._cache) >= self._max_size:
+            oldest_key = next(iter(self._cache))
+            del self._cache[oldest_key]
+        self._cache[key] = _CacheEntry(
+            value=value, expires_at=self._clock() + self._ttl_seconds
+        )
