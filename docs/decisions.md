@@ -81,6 +81,7 @@ Each ADR follows this structure:
 | ADR-032 | Data           | History storage                  | One SQLite table, result as JSON   | [🔗](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | ADR-033 | Data           | Saving each query                | In the use case, with a saved flag | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
 | ADR-034 | Resilience     | Retries and rate limit           | One shared HttpClient, 2 retries   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
+| ADR-035 | Cache          | Weather cache details            | Exact key, no expired data         | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
 
 ---
 
@@ -674,7 +675,7 @@ If caching requirements become tightly coupled to provider logic.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-035](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails): each cache has its own maximum size (`CACHE_MAX_SIZE_WEATHER` and `CACHE_MAX_SIZE_GEOCODING`).
 
 ### Context
 
@@ -1787,6 +1788,53 @@ If a provider sends `Retry-After` or its 429 names the limit (then wait and retr
 
 ---
 
+## ADR-035: Weather Cache: Exact Key and No Expired Data When the Provider Fails
+
+### Status
+
+Accepted. Clarifies [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache) (what the weather cache does when the provider fails) and amends [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) (each cache has its own maximum size).
+
+### Context
+
+ADR-013 and ADR-014 fix the weather cache as a decorator over `WeatherProviderPort` with a 5-minute TTL, and ADR-015 bounds it with FIFO eviction. Three things were left open. The project scope asks to "return cached data if available" when the provider is down, which contradicts the TTL: an entry that has expired is no longer valid, and ADR-009 raises an exception once the retries run out. The key says it depends only on the arguments, but not whether the location is normalized the way the geocoding cache does. And both caches shared one `CACHE_MAX_SIZE`, although one holds coordinates and the other whole answers.
+
+### Decision
+
+- **Class and key:** `CachedWeatherProvider`, in `infrastructure/weather_providers/`, implements `WeatherProviderPort` over any other implementation. The key is the kind of query (current weather or forecast) plus the arguments of the call: location, country code and, for a forecast, the number of days. The location is used exactly as typed
+- **Expiry and size:** an entry is valid for `CACHE_TTL_WEATHER_SECONDS` (5 minutes by default; 0 turns the cache off). When the cache is full, the oldest entry goes (FIFO). Refreshing an expired entry puts it at the end
+- **One size per cache:** `CACHE_MAX_SIZE_WEATHER` and `CACHE_MAX_SIZE_GEOCODING`, 100 each, at least 1. `CACHE_MAX_SIZE` no longer exists, with no alias: until now it only sized the geocoding cache, and `Settings` ignores unknown variables, so a `.env` that still sets it stops having any effect without an error. The changelog announces it as a breaking configuration change
+- **Failures:** an error from the provider reaches the caller unchanged and is never cached
+- **No fallback to expired data:** if the provider fails, the cache does not answer with an entry past its TTL. The only cached data served is data still within its TTL
+
+### Rationale
+
+- The answer carries the location back exactly as it was asked ("Lond", " London"). If the key ignored case or spaces, a request for " London" could receive an answer saying "london". The geocoding cache can normalize because its value, the coordinates, does not carry the text. Two spellings cost one more weather request and no more geocoding requests
+- Serving expired data needs entries kept past their TTL, a way to tell the caller that the data is old (a new field in the answers of the API and the CLI, as `saved_to_history` was) and a change to ADR-013 and ADR-009. Transient failures are already covered by the retries of ADR-034. The weather of 5 minutes ago is the only data that could be served, so an outage of more than a few minutes would not be covered either
+- A cache that holds a failure would repeat, for the whole TTL, an error that may last a second
+- Coordinates (a pair of numbers, seven days) and whole answers (five minutes) do not need the same number of entries
+
+### Consequences
+
+**Positive:**
+
+- The cache cannot return data of another spelling or another kind of query
+- The behavior has a single rule: valid data is served, anything else goes to the provider
+- Each cache can be sized on its own
+
+**Negative:**
+
+- While Open-Meteo is down, even a query answered one second before its TTL ended fails
+- The same place typed two ways occupies two entries
+- A `.env` with `CACHE_MAX_SIZE` is silently ignored: the geocoding cache goes back to 100 entries
+- The cache is per process and lost on restart (ADR-013)
+- Two simultaneous requests for the same missing key both reach the provider
+
+### When to Revisit
+
+If outages of the provider become frequent and showing old data is better than an error (then keep expired entries and flag them in the answer); if requests for the same key start to arrive together (then share the request in flight); or with several workers (then an external cache, as ADR-013 says).
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1805,7 +1853,7 @@ If a provider sends `Retry-After` or its 429 names the limit (then wait and retr
 | **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff), [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql), [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
 | **ORM**             | SQLAlchemy 2.0+ (async) | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
-| **Cache Strategy**  | In-memory dict + TTL    | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache), [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl) |
+| **Cache Strategy**  | In-memory dict + TTL    | [ADR-013](#adr-013-cache-type-in-memory-cache-vs-external-cache), [ADR-015](#adr-015-cache-eviction-strategy-fifo--ttl), [ADR-035](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
 | **Rate Limiting**   | In-memory fixed window  | [ADR-021](#adr-021-rate-limiting-strategy-global-quota-protection), [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | **Logging**         | Python `logging` module | [ADR-017](#adr-017-logging-standard-library-logging-vs-structlog) |
 | **CLI Framework**   | Click                   | [ADR-018](#adr-018-cli-framework-click-vs-typer) |
@@ -1882,3 +1930,5 @@ If a provider sends `Retry-After` or its 429 names the limit (then wait and retr
 | 2026-12-19 | ADR-034 | One shared HttpClient: retries and rate limit     | Accepted   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | 2026-12-19 | ADR-009 | Retry with exponential backoff (tenacity)         | Amended    | [🔗](#adr-009-retry-tenacity-with-exponential-backoff) |
 | 2026-12-19 | ADR-021 | Global quota protection                           | Amended    | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |
+| 2026-12-20 | ADR-035 | Weather cache: exact key, no expired data        | Accepted   | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
+| 2026-12-20 | ADR-015 | FIFO eviction + TTL                               | Amended    | [🔗](#adr-015-cache-eviction-strategy-fifo--ttl) |

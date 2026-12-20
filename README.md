@@ -26,7 +26,7 @@ This is a **portfolio project** designed to demonstrate:
 - Clean Architecture (Ports & Adapters)
 - Async Python across the entire stack
 - Separation of concerns (API / domain / infrastructure)
-- External API integration with caching, retry logic, and fallback strategies
+- External API integration with caching and retry logic
 - Professional engineering practices (ADRs, testing strategy, documentation)
 
 ---
@@ -148,11 +148,11 @@ This project follows a **vertical-slice, test-driven development approach**, whe
 
 #### Caching Layer
 
-- [ ] Weather cache decorator (5 min TTL)
-- [ ] FIFO eviction for weather cache
-- [ ] Geocoding cache (7 days TTL, internal to service)
-- [ ] Cache hit/miss integration tests
-- [ ] Dependency wiring for cached provider
+- [x] Weather cache decorator (5 min TTL)
+- [x] FIFO eviction for weather cache
+- [x] Geocoding cache (7 days TTL, internal to service)
+- [x] Cache hit/miss integration tests
+- [x] Dependency wiring for cached provider
 
 ---
 
@@ -362,7 +362,7 @@ This logic is **fully encapsulated inside the provider adapter**, keeping the do
 
 ## 📁 Project Structure
 
-The current structure is the foundational layer. The system will evolve incrementally following the design defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention).
+The code follows clean architecture, with the layers and naming defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention): `domain` depends on nothing, and `bootstrap.py` wires the layers together.
 
 ```bash
 .
@@ -395,7 +395,11 @@ The current structure is the foundational layer. The system will evolve incremen
 │   │   │   ├── records.py
 │   │   │   ├── serialization.py
 │   │   │   └── sqlite_history_repository.py
+│   │   ├── http/                          # Shared HTTP client: retries and rate limit
+│   │   │   ├── http_client.py
+│   │   │   └── rate_limiter.py
 │   │   └── weather_providers/
+│   │       ├── cached_weather_provider.py # In-memory cache decorator (TTL + FIFO)
 │   │       └── open_meteo_adapter.py
 │   ├── presentation/                      # Interfaces (API + CLI)
 │   │   ├── api/
@@ -432,6 +436,7 @@ The current structure is the foundational layer. The system will evolve incremen
 │   │   ├── application/
 │   │   ├── config/
 │   │   ├── domain/
+│   │   ├── infrastructure/
 │   │   └── presentation/
 │   └── conftest.py                        # Pytest fixtures and configuration
 │
@@ -592,7 +597,8 @@ make test
 | `RATE_LIMIT_RPM`              | ❌       | 250             |
 | `CACHE_TTL_WEATHER_SECONDS`   | ❌       | 300             |
 | `CACHE_TTL_GEOCODING_SECONDS` | ❌       | 604800          |
-| `CACHE_MAX_SIZE`              | ❌       | 100             |
+| `CACHE_MAX_SIZE_WEATHER`      | ❌       | 100             |
+| `CACHE_MAX_SIZE_GEOCODING`    | ❌       | 100             |
 | `REQUEST_TIMEOUT_SECONDS`     | ❌       | 10              |
 | `RETRY_MAX_ATTEMPTS`          | ❌       | 2               |
 | `RETRY_INITIAL_WAIT_SECONDS`  | ❌       | 1               |

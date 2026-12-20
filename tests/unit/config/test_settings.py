@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from weather_analytics_dashboard.config import Settings
 from weather_analytics_dashboard.config.constants import (
-    DEFAULT_CACHE_MAX_SIZE,
+    DEFAULT_CACHE_MAX_SIZE_GEOCODING,
+    DEFAULT_CACHE_MAX_SIZE_WEATHER,
     DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
     DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
@@ -30,7 +31,8 @@ class TestOverrides:
         monkeypatch.setenv("RATE_LIMIT_RPM", "30")
         monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "60")
         monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "86400")
-        monkeypatch.setenv("CACHE_MAX_SIZE", "50")
+        monkeypatch.setenv("CACHE_MAX_SIZE_WEATHER", "50")
+        monkeypatch.setenv("CACHE_MAX_SIZE_GEOCODING", "25")
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "15")
         monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "5")
         monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", "2")
@@ -43,7 +45,8 @@ class TestOverrides:
         assert settings.rate_limit_rpm == 30
         assert settings.cache_ttl_weather_seconds == 60
         assert settings.cache_ttl_geocoding_seconds == 86400
-        assert settings.cache_max_size == 50
+        assert settings.cache_max_size_weather == 50
+        assert settings.cache_max_size_geocoding == 25
         assert settings.request_timeout_seconds == 15
         assert settings.retry_max_attempts == 5
         assert settings.retry_initial_wait_seconds == 2
@@ -100,7 +103,8 @@ class TestDefaults:
         assert (
             settings.cache_ttl_geocoding_seconds == DEFAULT_CACHE_TTL_GEOCODING_SECONDS
         )
-        assert settings.cache_max_size == DEFAULT_CACHE_MAX_SIZE
+        assert settings.cache_max_size_weather == DEFAULT_CACHE_MAX_SIZE_WEATHER
+        assert settings.cache_max_size_geocoding == DEFAULT_CACHE_MAX_SIZE_GEOCODING
         assert settings.request_timeout_seconds == DEFAULT_REQUEST_TIMEOUT_SECONDS
         assert settings.retry_max_attempts == DEFAULT_RETRY_MAX_ATTEMPTS
         assert settings.retry_initial_wait_seconds == DEFAULT_RETRY_INITIAL_WAIT_SECONDS
@@ -117,7 +121,8 @@ class TestNumericTypes:
         monkeypatch.setenv("RATE_LIMIT_RPM", "70")
         monkeypatch.setenv("CACHE_TTL_WEATHER_SECONDS", "500")
         monkeypatch.setenv("CACHE_TTL_GEOCODING_SECONDS", "63542")
-        monkeypatch.setenv("CACHE_MAX_SIZE", "200")
+        monkeypatch.setenv("CACHE_MAX_SIZE_WEATHER", "200")
+        monkeypatch.setenv("CACHE_MAX_SIZE_GEOCODING", "150")
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "15")
         monkeypatch.setenv("RETRY_MAX_ATTEMPTS", "4")
         monkeypatch.setenv("RETRY_INITIAL_WAIT_SECONDS", "3")
@@ -127,14 +132,16 @@ class TestNumericTypes:
         assert isinstance(settings.rate_limit_rpm, int)
         assert isinstance(settings.cache_ttl_weather_seconds, int)
         assert isinstance(settings.cache_ttl_geocoding_seconds, int)
-        assert isinstance(settings.cache_max_size, int)
+        assert isinstance(settings.cache_max_size_weather, int)
+        assert isinstance(settings.cache_max_size_geocoding, int)
         assert isinstance(settings.request_timeout_seconds, int)
         assert isinstance(settings.retry_max_attempts, int)
         assert isinstance(settings.retry_initial_wait_seconds, int)
         assert settings.rate_limit_rpm == 70
         assert settings.cache_ttl_weather_seconds == 500
         assert settings.cache_ttl_geocoding_seconds == 63542
-        assert settings.cache_max_size == 200
+        assert settings.cache_max_size_weather == 200
+        assert settings.cache_max_size_geocoding == 150
         assert settings.request_timeout_seconds == 15
         assert settings.retry_max_attempts == 4
         assert settings.retry_initial_wait_seconds == 3
@@ -145,7 +152,8 @@ class TestNumericTypes:
             ("RATE_LIMIT_RPM", "1,5"),
             ("CACHE_TTL_WEATHER_SECONDS", "not-a-number"),
             ("CACHE_TTL_GEOCODING_SECONDS", "abc"),
-            ("CACHE_MAX_SIZE", "12.5"),
+            ("CACHE_MAX_SIZE_WEATHER", "12.5"),
+            ("CACHE_MAX_SIZE_GEOCODING", "7.5"),
             ("REQUEST_TIMEOUT_SECONDS", "1-5"),
             ("RETRY_MAX_ATTEMPTS", "five"),
             ("RETRY_INITIAL_WAIT_SECONDS", "one-point-five"),
@@ -192,19 +200,22 @@ class TestNumericBounds:
         assert settings.cache_ttl_weather_seconds == 0
         assert settings.cache_ttl_geocoding_seconds == 0
 
-    def test_cache_max_size_minimum_value_is_one(self, monkeypatch):
-        """Cache max size minimum value should be 1."""
-        monkeypatch.setenv("CACHE_MAX_SIZE", "1")
+    @pytest.mark.parametrize("name", ["weather", "geocoding"])
+    def test_cache_max_size_minimum_value_is_one(self, monkeypatch, name):
+        """Each cache max size minimum value should be 1."""
+        variable = f"CACHE_MAX_SIZE_{name.upper()}"
+        field = f"cache_max_size_{name}"
+        monkeypatch.setenv(variable, "1")
 
         settings = Settings()
-        assert settings.cache_max_size == 1
+        assert getattr(settings, field) == 1
 
-        monkeypatch.setenv("CACHE_MAX_SIZE", "0")
+        monkeypatch.setenv(variable, "0")
         with pytest.raises(ValidationError) as exc_info:
             Settings()
 
         errors = exc_info.value.errors()
-        assert any("cache_max_size" in e["loc"] for e in errors)
+        assert any(field in e["loc"] for e in errors)
 
     def test_request_timeout_seconds_minimum_value_is_one(self, monkeypatch):
         """Request timeout minimum value should be 1: httpx reads 0 as no time."""
@@ -270,7 +281,8 @@ class TestNumericBounds:
             ("RATE_LIMIT_RPM", "-7"),
             ("CACHE_TTL_WEATHER_SECONDS", "-1"),
             ("CACHE_TTL_GEOCODING_SECONDS", "-5"),
-            ("CACHE_MAX_SIZE", "-10"),
+            ("CACHE_MAX_SIZE_WEATHER", "-10"),
+            ("CACHE_MAX_SIZE_GEOCODING", "-4"),
             ("REQUEST_TIMEOUT_SECONDS", "-2"),
             ("RETRY_MAX_ATTEMPTS", "-3"),
             ("RETRY_INITIAL_WAIT_SECONDS", "-2"),

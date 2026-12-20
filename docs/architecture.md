@@ -223,10 +223,20 @@ GeocodingService (shared, with internal cache)
 
 ### Cache Types
 
-| Cache     | TTL       | Scope                           |
-| --------- | --------- | ------------------------------- |
-| Geocoding | 7 days    | Shared infrastructure service   |
-| Weather   | 5 minutes | Provider decorator              |
+| Cache     | TTL       | Default size | Scope                           |
+| --------- | --------- | ------------ | ------------------------------- |
+| Geocoding | 7 days    | 100 entries  | Shared infrastructure service   |
+| Weather   | 5 minutes | 100 entries  | Provider decorator              |
+
+Each cache has its own size setting, because one holds coordinates and the other whole answers. When a cache is full, the oldest entry is dropped (FIFO).
+
+### Weather Cache Rules
+
+- The key is the kind of query (current weather or forecast) plus the arguments of the call: location, country code and, for a forecast, the number of days. It never depends on the provider class
+- The location is part of the key exactly as typed, because the answer carries it back unchanged: "london" and " London" are two entries
+- A failure of the provider reaches the caller unchanged and is never cached
+- If the provider fails, no expired entry is served: the cache only answers with data still within its TTL. Transient failures are handled by the retries
+- A TTL of 0 turns the cache off
 
 ---
 
