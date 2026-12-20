@@ -74,10 +74,10 @@ test-unit:
 	@echo "$(YELLOW)🧪 Running unit tests...$(NC)"
 	$(PYTEST) tests/unit -v
 
-# Run integration tests (ignore bootstrap tests) with verbose output
+# Run integration tests (ignore bootstrap and smoke tests, which have their own targets) with verbose output
 test-integration:
 	@echo "$(YELLOW)🧪 Running integration tests...$(NC)"
-	$(PYTEST) tests/integration --ignore=tests/integration/bootstrap -v
+	$(PYTEST) tests/integration --ignore=tests/integration/bootstrap --ignore=tests/integration/test_00_smoke.py -v
 
 # Run tests with coverage report with verbose output
 test-cov:
