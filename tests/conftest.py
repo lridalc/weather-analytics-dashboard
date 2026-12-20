@@ -9,6 +9,7 @@ from click import Command
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
+from weather_analytics_dashboard.bootstrap import bootstrap
 from weather_analytics_dashboard.config import Settings, get_settings
 from weather_analytics_dashboard.config.constants import MAX_HISTORY_ENTRIES_PER_PLACE
 from weather_analytics_dashboard.domain import (
@@ -102,7 +103,7 @@ class UnavailableHistoryRepository:
 @pytest.fixture(scope="session")
 def app():
     """Create FastAPI app instance once per test session."""
-    return create_app()
+    return create_app(bootstrap)
 
 
 @pytest.fixture

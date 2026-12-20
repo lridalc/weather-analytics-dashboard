@@ -83,6 +83,7 @@ Each ADR follows this structure:
 | ADR-034 | Resilience     | Retries and rate limit           | One shared HttpClient, 2 retries   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | ADR-035 | Cache          | Weather cache details            | Exact key, no expired data         | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
 | ADR-036 | Config         | Unknown variables                | Rejected in the .env file          | [🔗](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
+| ADR-037 | Architecture   | Entry points and composition     | Entry points hand bootstrap in     | [🔗](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces) |
 
 ---
 
@@ -1039,7 +1040,7 @@ Implement a **Global Quota Protection (Fail Fast)** strategy at the **Infrastruc
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-037](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces): `bootstrap.py` builds the container, and the entry points `main.py` and `__main__.py` hand it to the interfaces.
 
 ### Context
 
@@ -1127,7 +1128,7 @@ Infrastructure → Decorators → Application Services → Presentation wiring
 
 ### Status
 
-Accepted. Directory structure extended by [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) (`presentation/web/`).
+Accepted. Directory structure extended by [ADR-025](#adr-025-web-dashboard-server-rendered-templates-jinja2--htmx) (`presentation/web/`). Amended by [ADR-037](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces): presentation never imports the composition root, and `config` may be used by every layer except the domain.
 
 ### Context
 
@@ -1877,6 +1878,48 @@ If the application has to read a `.env` file shared with other tools, or if a re
 
 ---
 
+## ADR-037: Entry Points Hand the Composition Root to the Interfaces
+
+### Status
+
+Accepted. Amends [ADR-022](#adr-022-dependency-injection-strategy-composition-root-manual-di) (where the composition root lives and who calls it) and [ADR-023](#adr-023-module-organization--naming-convention) (the dependencies of the presentation layer).
+
+### Context
+
+ADR-022 places the composition root in `main.py` and a CLI bootstrap module, and ADR-023 forbids presentation to depend on infrastructure. In the code, `bootstrap.py` built the container, but the FastAPI app factory and the CLI imported it and called it themselves. `bootstrap.py` imports every infrastructure module, and its `Container` exposes the HTTP client and the database engine, so presentation reached the infrastructure through it. Presentation also imports `config` (settings, limits and constants), which ADR-023's dependency table does not mention.
+
+### Decision
+
+- **Composition root:** `bootstrap.py` builds the container. Two entry points, outside the layers, start the program and are the only modules that import it: `main.py` creates the API with `create_app(bootstrap)`, and `__main__.py` runs the `weather` command with `cli(obj=bootstrap)`
+- **What presentation receives:** a function that builds the use cases. The API calls it at startup; the CLI calls it for each command, after its arguments are validated, so a rejected command never opens the HTTP client
+- **What presentation knows:** a `UseCases` protocol of its own, with the three use cases and `aclose()`. The `Container` satisfies it without naming it
+- **Guard:** a test fails if any presentation module imports `bootstrap` or the infrastructure
+- **`config` is cross-cutting:** every layer except the domain may import it
+
+### Rationale
+
+- The module that builds everything (the "Main" component of Clean Architecture) is the only one that may know every layer. Placing it in the entry points keeps the rule of ADR-023 without an exception
+- Tests already handed the CLI a double through Click's `obj`. Making the function the only way in removes the second path, a fallback to `bootstrap()` inside the command
+- Settings and constants carry no behavior and no I/O, so depending on them does not tie a layer to infrastructure. Keeping them out of the domain keeps it free of configuration
+
+### Consequences
+
+**Positive:**
+
+- Presentation depends only on application, domain and `config`, and a test keeps it so, also for the web dashboard
+- Tests build the app or the CLI with a double or with `bootstrap` and other settings, through the same parameter
+
+**Negative:**
+
+- `create_app` and every CLI command need the function: there is no default
+- The `weather` script points to `__main__.py`, not to the CLI module
+
+### When to Revisit
+
+If a third kind of entry point needs a different graph (then give it its own builder), or if `config` starts to hold behavior.
+
+---
+
 # QUICK REFERENCE
 
 ## Technology Stack
@@ -1976,3 +2019,6 @@ If the application has to read a `.env` file shared with other tools, or if a re
 | 2026-12-20 | ADR-015 | FIFO eviction + TTL                               | Amended    | [🔗](#adr-015-cache-eviction-strategy-fifo--ttl) |
 | 2026-12-20 | ADR-036 | Unknown variables in the .env file stop startup   | Accepted   | [🔗](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
 | 2026-12-20 | ADR-016 | Pydantic settings                                 | Amended    | [🔗](#adr-016-configuration-management-pydantic-settings) |
+| 2026-12-20 | ADR-037 | Entry points hand the composition root in        | Accepted   | [🔗](#adr-037-entry-points-hand-the-composition-root-to-the-interfaces) |
+| 2026-12-20 | ADR-022 | Composition root (manual DI)                      | Amended    | [🔗](#adr-022-dependency-injection-strategy-composition-root-manual-di) |
+| 2026-12-20 | ADR-023 | Layer-first module organization                   | Amended    | [🔗](#adr-023-module-organization--naming-convention) |

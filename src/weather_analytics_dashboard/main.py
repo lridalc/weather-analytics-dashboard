@@ -1,7 +1,7 @@
 """Entry point for the Weather Analytics Dashboard API.
 
-Validates the settings and creates the FastAPI app, which builds its container when
-it starts. Run it with uvicorn, one process (see ADR-026).
+Validates the settings and creates the FastAPI app, handing it bootstrap() to build
+its container when it starts. Run it with uvicorn, one process (see ADR-026).
 """
 
 import sys
@@ -14,7 +14,8 @@ try:
 except ConfigurationError:
     sys.exit(1)
 
+from weather_analytics_dashboard.bootstrap import bootstrap
 from weather_analytics_dashboard.presentation.api import create_app
 
 # Create the FastAPI application instance
-app = create_app()
+app = create_app(bootstrap)

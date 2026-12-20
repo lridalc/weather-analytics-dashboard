@@ -28,7 +28,7 @@ dependencies = [
 Repository = "https://github.com/lridalc/weather-analytics-dashboard"
 
 [project.scripts]
-weather = "weather_analytics_dashboard.presentation.cli.main:cli"
+weather = "weather_analytics_dashboard.__main__:main"
 
 [tool.uv]
 package = true
