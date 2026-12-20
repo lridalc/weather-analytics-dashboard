@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-20
+
+### Added
+- **Weather cache**: a repeated query (the same location as typed, country code and, for a forecast, number of days) is answered from memory for `CACHE_TTL_WEATHER_SECONDS` (5 minutes by default; 0 turns it off), with at most `CACHE_MAX_SIZE_WEATHER` entries, the oldest evicted first. A failed request is never cached, and expired data is never served when the provider fails (ADR-035).
+- `python -m weather_analytics_dashboard` runs the CLI, like the `weather` command.
+
+### Changed
+- **Breaking (configuration):** `CACHE_MAX_SIZE` is replaced by `CACHE_MAX_SIZE_WEATHER` and `CACHE_MAX_SIZE_GEOCODING` (100 each, at least 1). An unknown name in the `.env` file, the old `CACHE_MAX_SIZE` or a misspelling included, now stops the startup with an error that names it; set as a system environment variable, it is ignored (ADR-036). Check your `.env` against `.env.example`.
+- A configuration error in the CLI ends with "Invalid configuration. See the messages above." instead of "An unexpected error occurred.", with the same exit code 1.
+- For up to the cache TTL after the location's midnight, a cached forecast still starts on the day before.
+
+### Fixed
+- A location typed with combining marks ("u" plus a diaeresis for "ü") is composed (NFC), so the history and the caches see one place.
+- A location with invisible format characters (bidi overrides, zero-width spaces, a byte order mark) or line and paragraph separators is rejected with `INVALID_INPUT` (HTTP 400, exit code 2). The zero-width joiner and non-joiner, used in real names, are still accepted.
+
 ## [v0.5.0] - 2026-12-19
 
 ### Added
@@ -94,3 +109,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI/CD pipeline with layered testing strategy (Smoke, Unit, Integration).
 - Project skeleton and development tooling (Makefile, uv, ruff, mypy, pre-commit hooks).
 - Initial project documentation (Scope, Architecture, ADRs).
+
+[Unreleased]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.6.0...HEAD
+[v0.6.0]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.5.0...v0.6.0
+[v0.5.0]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.4.1...v0.5.0
+[v0.4.1]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.4.0...v0.4.1
+[v0.4.0]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.3.0...v0.4.0
+[v0.3.0]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.2.0...v0.3.0
+[v0.2.0]: https://github.com/lridalc/weather-analytics-dashboard/compare/v0.1.0...v0.2.0
+[v0.1.0]: https://github.com/lridalc/weather-analytics-dashboard/releases/tag/v0.1.0
