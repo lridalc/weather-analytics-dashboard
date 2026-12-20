@@ -115,6 +115,16 @@ Infrastructure components implement **interfaces defined in the domain layer**, 
 
 ---
 
+### 5. Composition Root and Entry Points
+
+Outside the four layers, `bootstrap.py` builds the whole object graph once (the container) and two entry points start the program: `main.py` creates the API and `__main__.py` runs the `weather` command. They are the only modules that know every layer.
+
+- Each entry point hands its interface the function that builds the container. The API calls it at startup; the CLI calls it for each command, after its arguments are validated
+- The presentation layer describes what it needs from the container, the three use cases and how to close them, as a protocol of its own. It never imports `bootstrap.py`, which would bring every infrastructure module with it. A test checks that no presentation module imports the composition root or the infrastructure
+- The `config` package (settings, limits and constants) is cross-cutting: every layer except the domain may use it
+
+---
+
 ## External API Integration
 
 Weather data retrieval is implemented through a **provider abstraction**.

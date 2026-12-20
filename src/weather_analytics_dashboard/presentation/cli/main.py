@@ -1,7 +1,7 @@
 """Command line interface: the 'weather' command and its subcommands.
 
 Validates the arguments with the rules shared by every interface, runs the use case
-of the container built by bootstrap(), and renders the result on stdout or the error
+of the container the entry point builds, and renders the result on stdout or the error
 on stderr with its exit code. It never touches the infrastructure directly.
 """
 
@@ -12,7 +12,6 @@ from typing import NoReturn
 
 import click
 
-from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import (
     DEFAULT_FORECAST_DAYS,
@@ -35,6 +34,7 @@ from weather_analytics_dashboard.presentation.errors import (
     error_message_for,
 )
 from weather_analytics_dashboard.presentation.history import group_by_place
+from weather_analytics_dashboard.presentation.use_cases import BuildUseCases, UseCases
 from weather_analytics_dashboard.presentation.validation import (
     InvalidInputError,
     normalize_country_code,
@@ -191,9 +191,9 @@ def _fail(exc: Exception) -> NoReturn:
 
 
 def _run_query[T](
-    container: Container | None, query: Callable[[Container], Awaitable[T]]
+    build_use_cases: BuildUseCases, query: Callable[[UseCases], Awaitable[T]]
 ) -> T:
-    """Run a use case of the container, close it and return what it gave.
+    """Build the use cases, run one, close them and return what it gave.
 
     Domain, configuration and unexpected errors end the command with the message
     and the exit code of their error.
@@ -201,7 +201,7 @@ def _run_query[T](
 
     # The HTTP client is bound to the event loop that opened its connections, so the
     # query and the closing must run in the same asyncio.run.
-    async def query_and_close(active: Container) -> T:
+    async def query_and_close(active: UseCases) -> T:
         try:
             return await query(active)
         finally:
@@ -209,8 +209,8 @@ def _run_query[T](
 
     try:
         # Built here, after click has validated the arguments, so a rejected
-        # command never opens the HTTP client. Tests hand in a double instead.
-        active = container if container is not None else bootstrap()
+        # command never opens the HTTP client.
+        active = build_use_cases()
         return asyncio.run(query_and_close(active))
     except DomainError as exc:
         _log_domain_error(exc)
@@ -243,10 +243,12 @@ def cli(ctx: click.Context) -> None:
     help="Two-letter ISO-3166-1 country code to narrow the search (e.g., ES).",
 )
 @click.pass_obj
-def now(container: Container | None, location: str, country_code: str | None) -> None:
+def now(
+    build_use_cases: BuildUseCases, location: str, country_code: str | None
+) -> None:
     """Show the current weather for LOCATION."""
     outcome = _run_query(
-        container,
+        build_use_cases,
         lambda c: c.get_current_weather_service.execute(
             location, country_code=country_code
         ),
@@ -280,11 +282,14 @@ def now(container: Container | None, location: str, country_code: str | None) ->
 )
 @click.pass_obj
 def forecast(
-    container: Container | None, location: str, days: int, country_code: str | None
+    build_use_cases: BuildUseCases,
+    location: str,
+    days: int,
+    country_code: str | None,
 ) -> None:
     """Show the daily forecast for LOCATION."""
     outcome = _run_query(
-        container,
+        build_use_cases,
         lambda c: c.get_forecast_weather_service.execute(
             location, days, country_code=country_code
         ),
@@ -319,11 +324,11 @@ def forecast(
 )
 @click.pass_obj
 def history(
-    container: Container | None, location: str, country_code: str | None
+    build_use_cases: BuildUseCases, location: str, country_code: str | None
 ) -> None:
     """Show the saved queries of every place LOCATION leads to, grouped by place."""
     entries = _run_query(
-        container,
+        build_use_cases,
         lambda c: c.get_query_history_service.execute(
             location, country_code=country_code
         ),

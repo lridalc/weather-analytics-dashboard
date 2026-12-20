@@ -362,7 +362,7 @@ This logic is **fully encapsulated inside the provider adapter**, keeping the do
 
 ## 📁 Project Structure
 
-The code follows clean architecture, with the layers and naming defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention): `domain` depends on nothing, and `bootstrap.py` wires the layers together.
+The code follows clean architecture, with the layers and naming defined in [ADR-023](docs/decisions.md/#adr-023-module-organization--naming-convention): `domain` depends on nothing, `bootstrap.py` wires the layers together, and only the entry points (`main.py`, `__main__.py`) hand it to the interfaces.
 
 ```bash
 .
@@ -418,9 +418,11 @@ The code follows clean architecture, with the layers and naming defined in [ADR-
 │   │   │   └── main.py
 │   │   ├── errors.py                      # Error codes shared by every interface
 │   │   ├── history.py                     # History grouping shared by every interface
+│   │   ├── use_cases.py                   # What the interfaces need from the container
 │   │   └── validation.py                  # Input rules shared by every interface
-│   ├── bootstrap.py                       # Dependency injection and app initialization
-│   └── main.py                            # Application entry point
+│   ├── __main__.py                        # CLI entry point (the 'weather' command)
+│   ├── bootstrap.py                       # Composition root: builds the container
+│   └── main.py                            # API entry point (uvicorn)
 │
 ├── tests/
 │   ├── contracts/                         # Port contracts, run against every implementation

@@ -8,12 +8,11 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from weather_analytics_dashboard.bootstrap import Container, bootstrap
-from weather_analytics_dashboard.config import Settings
 from weather_analytics_dashboard.presentation.api.error_handlers import (
     register_error_handlers,
 )
 from weather_analytics_dashboard.presentation.api.routes import health, weather
+from weather_analytics_dashboard.presentation.use_cases import BuildUseCases
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +35,12 @@ class _WeatherApp(FastAPI):
         return schema
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(build_use_cases: BuildUseCases) -> FastAPI:
     """Create FastAPI application with lifespan-based initialization.
 
     Args:
-        settings: Optional settings override (useful for testing).
+        build_use_cases: Builds the use cases at startup: bootstrap() in production,
+            a double or bootstrap() with other settings in tests.
 
     Returns:
         Configured FastAPI application.
@@ -54,7 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """
         logger.info("🚀 Starting Weather Analytics Dashboard...")
 
-        container: Container = bootstrap(settings)
+        container = build_use_cases()
 
         app_.state.container = container
 
