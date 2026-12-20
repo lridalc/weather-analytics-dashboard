@@ -29,7 +29,7 @@ from weather_analytics_dashboard.domain import (
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.http import HttpClient
 from weather_analytics_dashboard.infrastructure.weather_providers import (
-    OpenMeteoAdapter,
+    CachedWeatherProvider,
 )
 
 MADRID_GEOCODING = {
@@ -112,11 +112,11 @@ class TestStartupLogs:
 class TestWiring:
     """Infrastructure built by bootstrap(): provider, shared HTTP client, shutdown."""
 
-    def test_container_holds_open_meteo_adapter_as_weather_provider(self, settings):
-        """bootstrap() should wire OpenMeteoAdapter as the weather provider."""
+    def test_container_holds_the_weather_provider_behind_its_cache(self, settings):
+        """bootstrap() should wire the weather provider wrapped in the cache."""
         container = bootstrap(settings=settings)
 
-        assert isinstance(container.weather_provider, OpenMeteoAdapter)
+        assert isinstance(container.weather_provider, CachedWeatherProvider)
 
     def test_container_holds_get_current_weather_service(self, settings):
         """bootstrap() should build the current weather use case."""
@@ -186,6 +186,118 @@ class TestWiring:
             ("weather.test", "/v1/forecast"),
         ]
         assert weather.temperature == 8.5
+
+    async def test_a_repeated_lookup_is_answered_from_the_weather_cache(
+        self, isolated_settings, httpx_mock
+    ):
+        """The wired provider should answer a repeated lookup from the cache."""
+        settings = isolated_settings(
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        httpx_mock.add_response(json=MADRID_GEOCODING)
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            await container.weather_provider.get_current_weather("Madrid")
+            await container.weather_provider.get_current_weather("Madrid")
+        finally:
+            await container.aclose()
+
+        assert len(httpx_mock.get_requests()) == 2
+
+    async def test_a_weather_ttl_of_zero_turns_the_cache_off(
+        self, isolated_settings, httpx_mock
+    ):
+        """CACHE_TTL_WEATHER_SECONDS=0 should send every lookup to the weather API."""
+        settings = isolated_settings(
+            cache_ttl_weather_seconds=0,
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        httpx_mock.add_response(json=MADRID_GEOCODING)
+        for temperature in (8.5, 9.5):
+            httpx_mock.add_response(
+                json={
+                    "current": {
+                        "time": "2026-11-28T10:00",
+                        "temperature_2m": temperature,
+                    }
+                }
+            )
+        container = bootstrap(settings=settings)
+
+        try:
+            await container.weather_provider.get_current_weather("Madrid")
+            second = await container.weather_provider.get_current_weather("Madrid")
+        finally:
+            await container.aclose()
+
+        assert second.temperature == 9.5
+
+    async def test_each_cache_gets_its_own_size_from_settings(
+        self, isolated_settings, httpx_mock
+    ):
+        """The weather cache should hold what CACHE_MAX_SIZE_WEATHER says."""
+        settings = isolated_settings(
+            cache_max_size_weather=1,
+            cache_max_size_geocoding=10,
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        for _ in range(2):
+            httpx_mock.add_response(json=MADRID_GEOCODING)
+            httpx_mock.add_response(
+                json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+            )
+        httpx_mock.add_response(
+            json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+        )
+        container = bootstrap(settings=settings)
+
+        try:
+            for location in ["Madrid", "Paris", "Madrid"]:
+                await container.weather_provider.get_current_weather(location)
+        finally:
+            await container.aclose()
+
+        hosts = [r.url.host for r in httpx_mock.get_requests()]
+        # Paris pushed Madrid out of the one-entry weather cache, but the geocoding
+        # cache, bigger, still knew Madrid: three weather requests, two geocoding.
+        assert hosts.count("weather.test") == 3
+        assert hosts.count("geocoding.test") == 2
+
+    async def test_the_geocoding_cache_gets_its_size_from_settings(
+        self, isolated_settings, httpx_mock
+    ):
+        """The geocoding cache should hold what CACHE_MAX_SIZE_GEOCODING says."""
+        settings = isolated_settings(
+            cache_ttl_weather_seconds=0,
+            cache_max_size_weather=10,
+            cache_max_size_geocoding=1,
+            geocoding_api_url="https://geocoding.test/v1",
+            weather_api_url="https://weather.test/v1",
+        )
+        for _ in range(3):
+            httpx_mock.add_response(json=MADRID_GEOCODING)
+            httpx_mock.add_response(
+                json={"current": {"time": "2026-11-28T10:00", "temperature_2m": 8.5}}
+            )
+        container = bootstrap(settings=settings)
+
+        try:
+            for location in ["Madrid", "Paris", "Madrid"]:
+                await container.weather_provider.get_current_weather(location)
+        finally:
+            await container.aclose()
+
+        hosts = [r.url.host for r in httpx_mock.get_requests()]
+        # With the weather cache off, every lookup reaches geocoding unless its own
+        # one-entry cache still holds the place: Paris evicts Madrid.
+        assert hosts.count("geocoding.test") == 3
 
     async def test_provider_retries_a_transient_failure_from_settings(
         self, isolated_settings, httpx_mock

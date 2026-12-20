@@ -26,6 +26,7 @@ from weather_analytics_dashboard.infrastructure.geocoding import GeocodingServic
 from weather_analytics_dashboard.infrastructure.history import SqliteHistoryRepository
 from weather_analytics_dashboard.infrastructure.http import HttpClient, RateLimiter
 from weather_analytics_dashboard.infrastructure.weather_providers import (
+    CachedWeatherProvider,
     OpenMeteoAdapter,
 )
 
@@ -42,7 +43,7 @@ class Container:
     Attributes:
         settings: Application configuration
         http_client: HTTP client shared by every outbound adapter; closed by aclose()
-        weather_provider: Weather provider, typed as its domain port
+        weather_provider: Weather provider behind its cache, typed as its domain port
         history_engine: Engine on the history database; disposed by aclose()
         history_repository: Query history, typed as its domain port
         get_current_weather_service: Current weather use case
@@ -116,10 +117,15 @@ def bootstrap(settings: Settings | None = None) -> Container:
         cache_max_size=settings.cache_max_size_geocoding,
     )
 
-    weather_provider = OpenMeteoAdapter(
-        http_client=api_client,
-        base_url=settings.weather_api_url,
-        geocoding_service=geocoding_service,
+    # The cache wraps the adapter (ADR-014) and is what the use cases receive.
+    weather_provider = CachedWeatherProvider(
+        OpenMeteoAdapter(
+            http_client=api_client,
+            base_url=settings.weather_api_url,
+            geocoding_service=geocoding_service,
+        ),
+        ttl_seconds=settings.cache_ttl_weather_seconds,
+        max_size=settings.cache_max_size_weather,
     )
 
     # Opens no connection: the repository creates the database on first use.
