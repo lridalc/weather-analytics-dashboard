@@ -82,6 +82,7 @@ Each ADR follows this structure:
 | ADR-033 | Data           | Saving each query                | In the use case, with a saved flag | [🔗](#adr-033-history-saving-each-query-in-its-use-case) |
 | ADR-034 | Resilience     | Retries and rate limit           | One shared HttpClient, 2 retries   | [🔗](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | ADR-035 | Cache          | Weather cache details            | Exact key, no expired data         | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
+| ADR-036 | Config         | Unknown variables                | Rejected in the .env file          | [🔗](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
 
 ---
 
@@ -709,7 +710,7 @@ If cache miss rate becomes unacceptable.
 
 ### Status
 
-Accepted
+Accepted. Amended by [ADR-036](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup): an unknown variable in the `.env` file stops the startup.
 
 ### Context
 
@@ -1802,7 +1803,7 @@ ADR-013 and ADR-014 fix the weather cache as a decorator over `WeatherProviderPo
 
 - **Class and key:** `CachedWeatherProvider`, in `infrastructure/weather_providers/`, implements `WeatherProviderPort` over any other implementation. The key is the kind of query (current weather or forecast) plus the arguments of the call: location, country code and, for a forecast, the number of days. The location is used exactly as typed
 - **Expiry and size:** an entry is valid for `CACHE_TTL_WEATHER_SECONDS` (5 minutes by default; 0 turns the cache off). When the cache is full, the oldest entry goes (FIFO). Refreshing an expired entry puts it at the end
-- **One size per cache:** `CACHE_MAX_SIZE_WEATHER` and `CACHE_MAX_SIZE_GEOCODING`, 100 each, at least 1. `CACHE_MAX_SIZE` no longer exists, with no alias: until now it only sized the geocoding cache, and `Settings` ignores unknown variables, so a `.env` that still sets it stops having any effect without an error. The changelog announces it as a breaking configuration change
+- **One size per cache:** `CACHE_MAX_SIZE_WEATHER` and `CACHE_MAX_SIZE_GEOCODING`, 100 each, at least 1. `CACHE_MAX_SIZE` no longer exists, with no alias: until now it only sized the geocoding cache. A `.env` that still sets it stops the startup with an error that names it ([ADR-036](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup)); set as a system environment variable, it is ignored. The changelog announces it as a breaking configuration change
 - **Failures:** an error from the provider reaches the caller unchanged and is never cached
 - **No fallback to expired data:** if the provider fails, the cache does not answer with an entry past its TTL. The only cached data served is data still within its TTL
 
@@ -1825,13 +1826,54 @@ ADR-013 and ADR-014 fix the weather cache as a decorator over `WeatherProviderPo
 
 - While Open-Meteo is down, even a query answered one second before its TTL ended fails
 - The same place typed two ways occupies two entries
-- A `.env` with `CACHE_MAX_SIZE` is silently ignored: the geocoding cache goes back to 100 entries
+- A `.env` with `CACHE_MAX_SIZE` stops the startup until the old name is removed. Set as a system environment variable, it is silently ignored and the geocoding cache goes back to 100 entries
 - The cache is per process and lost on restart (ADR-013)
 - Two simultaneous requests for the same missing key both reach the provider
 
 ### When to Revisit
 
 If outages of the provider become frequent and showing old data is better than an error (then keep expired entries and flag them in the answer); if requests for the same key start to arrive together (then share the request in flight); or with several workers (then an external cache, as ADR-013 says).
+
+---
+
+## ADR-036: Configuration: Unknown Variables in the .env File Stop the Startup
+
+### Status
+
+Accepted. Amends [ADR-016](#adr-016-configuration-management-pydantic-settings) (what happens to a variable the settings do not know).
+
+### Context
+
+`Settings` read the `.env` file and the system environment with `extra="ignore"`: a name it did not know was dropped without a word. When ADR-035 replaced `CACHE_MAX_SIZE` with one size per cache, a `.env` that still set the old name kept starting, with the geocoding cache back to its default size and nothing to say why. A misspelled name (`LOG_LEVL=DEBUG`) had the same fate.
+
+### Decision
+
+- **The .env file:** a name that is not a setting stops the startup with a configuration error that names it (`extra="forbid"`)
+- **The system environment:** an unknown variable is ignored. pydantic-settings reads from it only the names it knows, whatever `extra` says
+- **The .env file is the application's own:** it holds only its settings. A tool that needs its own variables, such as Docker Compose, gets its own file
+
+### Rationale
+
+- Failing fast at startup is cheaper than a setting that silently does nothing: the error names the variable to remove or rename
+- The system environment holds every other program's variables (`PATH`, `HOME`...), so rejecting unknown names there is not possible. Finding a renamed variable in it would need a list of old names read from `os.environ` by hand, outside the settings
+- A renamed setting needs no alias: the error already says what to change
+
+### Consequences
+
+**Positive:**
+
+- A renamed or misspelled variable in the `.env` file cannot be ignored
+- No list of old names to maintain
+
+**Negative:**
+
+- An old or misspelled name set as a system environment variable is still ignored
+- The `.env` file cannot be shared with another tool's variables
+- A `.env` written for an older version can stop the startup after an upgrade until the old names are removed
+
+### When to Revisit
+
+If the application has to read a `.env` file shared with other tools, or if a renamed setting set in the system environment causes a real problem (then check a list of old names at startup).
 
 ---
 
@@ -1848,7 +1890,7 @@ If outages of the provider become frequent and showing old data is better than a
 | **Web Framework**   | FastAPI                 | [ADR-002](#adr-002-async-strategy-async-throughout-vs-mixed-syncasync) |
 | **Validation**      | Pydantic v2             | [ADR-003](#adr-003-data-validation-pydantic-v2) |
 | **Error Handling**  | Layered exceptions      | [ADR-004](#adr-004-error-handling-strategy-layered-with-mapping) |
-| **Configuration**   | Pydantic Settings       | [ADR-016](#adr-016-configuration-management-pydantic-settings) |
+| **Configuration**   | Pydantic Settings       | [ADR-016](#adr-016-configuration-management-pydantic-settings), [ADR-036](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
 | **HTTP Client**     | HTTPX                   | [ADR-008](#adr-008-http-client-httpx-async-vs-requests) |
 | **Retry Logic**     | tenacity                | [ADR-009](#adr-009-retry-tenacity-with-exponential-backoff), [ADR-034](#adr-034-resilience-one-shared-http-client-for-retries-and-rate-limit) |
 | **Database**        | SQLite + aiosqlite      | [ADR-010](#adr-010-local-persistence-sqlite-vs-postgresql), [ADR-032](#adr-032-history-storage-one-sqlite-table-through-sqlalchemy) |
@@ -1932,3 +1974,5 @@ If outages of the provider become frequent and showing old data is better than a
 | 2026-12-19 | ADR-021 | Global quota protection                           | Amended    | [🔗](#adr-021-rate-limiting-strategy-global-quota-protection) |
 | 2026-12-20 | ADR-035 | Weather cache: exact key, no expired data        | Accepted   | [🔗](#adr-035-weather-cache-exact-key-and-no-expired-data-when-the-provider-fails) |
 | 2026-12-20 | ADR-015 | FIFO eviction + TTL                               | Amended    | [🔗](#adr-015-cache-eviction-strategy-fifo--ttl) |
+| 2026-12-20 | ADR-036 | Unknown variables in the .env file stop startup   | Accepted   | [🔗](#adr-036-configuration-unknown-variables-in-the-env-file-stop-the-startup) |
+| 2026-12-20 | ADR-016 | Pydantic settings                                 | Amended    | [🔗](#adr-016-configuration-management-pydantic-settings) |

@@ -233,7 +233,7 @@ Each cache has its own size setting, because one holds coordinates and the other
 ### Weather Cache Rules
 
 - The key is the kind of query (current weather or forecast) plus the arguments of the call: location, country code and, for a forecast, the number of days. It never depends on the provider class
-- The location is part of the key exactly as typed, because the answer carries it back unchanged: "london" and " London" are two entries
+- The location is part of the key exactly as it arrives, because the answer carries it back unchanged: "london" and "London" are two entries. Before it gets there, every interface strips the surrounding spaces and composes the text (NFC), so a name typed with combining marks ("u" plus a diaeresis for "ü") is one entry, in the caches and in the history
 - A failure of the provider reaches the caller unchanged and is never cached
 - If the provider fails, no expired entry is served: the cache only answers with data still within its TTL. Transient failures are handled by the retries
 - A TTL of 0 turns the cache off
@@ -357,6 +357,7 @@ Input validation follows the same pattern. The rules for a location, a country c
 
 - Centralized configuration via a `pydantic-settings` module
 - Configuration is loaded from environment variables or a `.env` file
+- A name in the `.env` file that is not a setting stops the startup with an error that names it, so a renamed or misspelled variable cannot be silently ignored. The system environment holds every program's variables, so an unknown one there is ignored. The `.env` file holds only the application's settings
 - Infrastructure-specific details (such as the provider URLs) are read using generic variable names (e.g., `WEATHER_API_URL`, `GEOCODING_API_URL`) to maintain abstraction and avoid coupling the configuration layer to a specific vendor
 
 ### Logging

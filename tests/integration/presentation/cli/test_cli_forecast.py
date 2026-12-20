@@ -412,7 +412,9 @@ class TestWiredCommand:
         assert result.exit_code == 1
         assert "REQUEST_TIMEOUT_SECONDS" in result.stderr
         assert "Traceback" not in result.stderr
-        assert result.stderr.endswith("Error: An unexpected error occurred.\n")
+        assert result.stderr.endswith(
+            "Error: Invalid configuration. See the messages above.\n"
+        )
         assert httpx_mock.get_requests() == []
 
     def test_logs_no_traceback_for_a_configuration_error_on_its_own(
@@ -430,5 +432,7 @@ class TestWiredCommand:
         )
 
         assert result.exit_code == 1
-        assert result.stderr == "Error: An unexpected error occurred.\n"
+        assert (
+            result.stderr == "Error: Invalid configuration. See the messages above.\n"
+        )
         assert [record for record in caplog.records if record.exc_info] == []

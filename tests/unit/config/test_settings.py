@@ -398,17 +398,30 @@ class TestProviderUrls:
 
 
 class TestUnknownVariables:
-    """Unknown environment variables are ignored."""
+    """Unknown names stop the settings in the file, not in the system environment."""
 
-    def test_extra_environment_variables_are_ignored(self, monkeypatch):
-        """Unknown environment variables should be ignored (extra='ignore')."""
-        monkeypatch.setenv("UNKNOWN_VARIABLE", "should-be-ignored")
-        monkeypatch.setenv("ANOTHER_UNKNOWN", "also-ignored")
+    # Tests run in their own tmp_path, so the file written here is the only one read.
+
+    def test_a_known_variable_in_the_configuration_file_is_read(self):
+        (Path.cwd() / ".env").write_text("LOG_LEVEL=DEBUG\n", encoding="utf-8")
+
+        assert Settings().log_level == "DEBUG"
+
+    def test_an_unknown_variable_in_the_configuration_file_is_rejected(self):
+        # A renamed or misspelled variable must not be dropped without a word.
+        (Path.cwd() / ".env").write_text("CACHE_MAX_SIZE=500\n", encoding="utf-8")
+
+        with pytest.raises(ValidationError, match="cache_max_size"):
+            Settings()
+
+    def test_an_unknown_system_environment_variable_is_ignored(self, monkeypatch):
+        # The system environment holds every other program's variables too, and
+        # pydantic-settings only reads the names it knows from it.
+        monkeypatch.setenv("CACHE_MAX_SIZE", "500")
 
         settings = Settings()
 
-        assert not hasattr(settings, "UNKNOWN_VARIABLE")
-        assert not hasattr(settings, "ANOTHER_UNKNOWN")
+        assert not hasattr(settings, "cache_max_size")
 
 
 class TestSerialization:
