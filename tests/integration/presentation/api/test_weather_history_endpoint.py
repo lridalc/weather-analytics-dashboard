@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from weather_analytics_dashboard.application import GetQueryHistoryService
+from weather_analytics_dashboard.bootstrap import bootstrap
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
     DailyForecast,
@@ -71,7 +72,7 @@ def history_service():
 @pytest.fixture
 def api_client(history_service):
     """Create a client for a fresh app whose use case is the history_service double."""
-    app = create_app()
+    app = create_app(bootstrap)
     app.dependency_overrides[get_query_history_service] = lambda: history_service
     return TestClient(app)
 
@@ -276,7 +277,7 @@ class TestWiredEndpoint:
         )
 
         # The with block runs the lifespan, which builds and closes the container.
-        with TestClient(create_app(settings)) as client:
+        with TestClient(create_app(lambda: bootstrap(settings))) as client:
             client.get("/weather/current", params={"location": "Atlantis"})
             response = client.get("/weather/history", params={"location": "Atlantis"})
 

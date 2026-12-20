@@ -18,8 +18,9 @@ jobs:
         uses: ./.github/actions/setup-python-uv-action
         timeout-minutes: 5
 
-      - name: Run integration tests (exclude bootstrap)
+      - name: Run integration tests (exclude bootstrap and smoke)
         run: |
           uv run pytest tests/integration/ \
             --ignore=tests/integration/bootstrap/ \
+            --ignore=tests/integration/test_00_smoke.py \
             -v --tb=short

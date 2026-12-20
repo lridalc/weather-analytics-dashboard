@@ -10,7 +10,8 @@ from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .constants import (
-    DEFAULT_CACHE_MAX_SIZE,
+    DEFAULT_CACHE_MAX_SIZE_GEOCODING,
+    DEFAULT_CACHE_MAX_SIZE_WEATHER,
     DEFAULT_CACHE_TTL_GEOCODING_SECONDS,
     DEFAULT_CACHE_TTL_WEATHER_SECONDS,
     DEFAULT_ENVIRONMENT,
@@ -34,13 +35,16 @@ logger = logging.getLogger(__name__)
 class Settings(BaseSettings):
     """Weather Analytics Dashboard configuration settings.
 
-    All settings can be configured via environment variables or .env file.
+    All settings can be configured via environment variables or .env file. An
+    unknown name in the .env file stops the startup, so a renamed or misspelled
+    variable is not dropped without a word; an unknown system environment variable
+    is ignored, since that environment belongs to every program.
     """
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore",
+        extra="forbid",
         case_sensitive=False,
     )
 
@@ -86,10 +90,17 @@ class Settings(BaseSettings):
         ge=0,
     )
 
-    cache_max_size: int = Field(
-        default=DEFAULT_CACHE_MAX_SIZE,
-        title="Cache max size",
-        description="Maximum number of entries in the cache (FIFO eviction)",
+    cache_max_size_weather: int = Field(
+        default=DEFAULT_CACHE_MAX_SIZE_WEATHER,
+        title="Weather data cache max size",
+        description="Maximum number of entries in the weather cache (FIFO eviction)",
+        ge=1,
+    )
+
+    cache_max_size_geocoding: int = Field(
+        default=DEFAULT_CACHE_MAX_SIZE_GEOCODING,
+        title="Geocoding data cache max size",
+        description="Maximum number of entries in the geocoding cache (FIFO eviction)",
         ge=1,
     )
 

@@ -5,13 +5,14 @@ from typing import ClassVar
 
 import pytest
 
+from weather_analytics_dashboard.bootstrap import bootstrap
 from weather_analytics_dashboard.presentation.api.app import create_app
 
 
 @pytest.fixture
 def schema():
     """The OpenAPI schema of a fresh app."""
-    return create_app().openapi()
+    return create_app(bootstrap).openapi()
 
 
 WEATHER_PATHS = ["/weather/current", "/weather/forecast"]

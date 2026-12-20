@@ -115,6 +115,16 @@ Infrastructure components implement **interfaces defined in the domain layer**, 
 
 ---
 
+### 5. Composition Root and Entry Points
+
+Outside the four layers, `bootstrap.py` builds the whole object graph once (the container) and two entry points start the program: `main.py` creates the API and `__main__.py` runs the `weather` command. They are the only modules that know every layer.
+
+- Each entry point hands its interface the function that builds the container. The API calls it at startup; the CLI calls it for each command, after its arguments are validated
+- The presentation layer describes what it needs from the container, the three use cases and how to close them, as a protocol of its own. It never imports `bootstrap.py`, which would bring every infrastructure module with it. A test checks that no presentation module imports the composition root or the infrastructure
+- The `config` package (settings, limits and constants) is cross-cutting: every layer except the domain may use it
+
+---
+
 ## External API Integration
 
 Weather data retrieval is implemented through a **provider abstraction**.
@@ -223,10 +233,20 @@ GeocodingService (shared, with internal cache)
 
 ### Cache Types
 
-| Cache     | TTL       | Scope                           |
-| --------- | --------- | ------------------------------- |
-| Geocoding | 7 days    | Shared infrastructure service   |
-| Weather   | 5 minutes | Provider decorator              |
+| Cache     | TTL       | Default size | Scope                           |
+| --------- | --------- | ------------ | ------------------------------- |
+| Geocoding | 7 days    | 100 entries  | Shared infrastructure service   |
+| Weather   | 5 minutes | 100 entries  | Provider decorator              |
+
+Each cache has its own size setting, because one holds coordinates and the other whole answers. When a cache is full, the oldest entry is dropped (FIFO).
+
+### Weather Cache Rules
+
+- The key is the kind of query (current weather or forecast) plus the arguments of the call: location, country code and, for a forecast, the number of days. It never depends on the provider class
+- The location is part of the key exactly as it arrives, because the answer carries it back unchanged: "london" and "London" are two entries. Before it gets there, every interface strips the surrounding spaces and composes the text (NFC), so a name typed with combining marks ("u" plus a diaeresis for "ü") is one entry, in the caches and in the history
+- A failure of the provider reaches the caller unchanged and is never cached
+- If the provider fails, no expired entry is served: the cache only answers with data still within its TTL. Transient failures are handled by the retries
+- A TTL of 0 turns the cache off
 
 ---
 
@@ -285,7 +305,7 @@ class DailyForecast:
 class ForecastData:
     location: str                         # as requested
     resolved_location: ResolvedLocation   # as found by the provider
-    daily_forecasts: tuple[DailyForecast, ...]  # in date order, starting today
+    daily_forecasts: tuple[DailyForecast, ...]  # in date order, from the local today
 
 class HistoryEntry:
     queried_at: datetime                  # when the query was made, in UTC
@@ -294,7 +314,7 @@ class HistoryEntry:
 
 Every domain model is immutable (a frozen dataclass with slots), and the days of a forecast are a tuple, so a model can be shared, for example by a cache serving several requests, without copies.
 
-A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
+A forecast stores its location once, next to its days, so every day belongs to the same place. The days start today in the location's local time, not in the caller's. A forecast answered from the cache keeps the days it was given: for up to the cache's lifetime after local midnight, it still starts on the day before. A forecast may hold fewer days than requested: when the provider has no data at all for the last days, because they reach past its forecast model's horizon, the adapter leaves them out instead of failing the whole forecast.
 
 A history entry keeps when a query was made and what it returned. The location as requested and the place found are already in the result, so the entry does not repeat them, and the kind of query is the kind of result: current weather and forecasts are both kept. The time of the query is not the time of the data, which is the provider's.
 
@@ -347,6 +367,7 @@ Input validation follows the same pattern. The rules for a location, a country c
 
 - Centralized configuration via a `pydantic-settings` module
 - Configuration is loaded from environment variables or a `.env` file
+- A name in the `.env` file that is not a setting stops the startup with an error that names it, so a renamed or misspelled variable cannot be silently ignored. The system environment holds every program's variables, so an unknown one there is ignored. The `.env` file holds only the application's settings
 - Infrastructure-specific details (such as the provider URLs) are read using generic variable names (e.g., `WEATHER_API_URL`, `GEOCODING_API_URL`) to maintain abstraction and avoid coupling the configuration layer to a specific vendor
 
 ### Logging

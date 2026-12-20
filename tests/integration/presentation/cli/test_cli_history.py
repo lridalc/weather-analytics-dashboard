@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from weather_analytics_dashboard.application import GetQueryHistoryService
-from weather_analytics_dashboard.bootstrap import Container
+from weather_analytics_dashboard.bootstrap import Container, bootstrap
 from weather_analytics_dashboard.config import ConfigurationError
 from weather_analytics_dashboard.config.constants import MAX_LOCATION_LENGTH
 from weather_analytics_dashboard.domain import (
@@ -20,7 +20,6 @@ from weather_analytics_dashboard.domain import (
     ResolvedLocation,
     WeatherData,
 )
-from weather_analytics_dashboard.presentation.cli import main as cli_main
 from weather_analytics_dashboard.presentation.cli.main import EXIT_CODES, cli
 from weather_analytics_dashboard.presentation.errors import error_message_for
 
@@ -91,7 +90,9 @@ def run_cli(container):
     """Run the CLI with the container double instead of the wired one."""
 
     def _run(args):
-        return CliRunner().invoke(cli, args, obj=container, catch_exceptions=False)
+        return CliRunner().invoke(
+            cli, args, obj=lambda: container, catch_exceptions=False
+        )
 
     return _run
 
@@ -392,10 +393,12 @@ class TestWiredCommand:
             json={"current": {"time": "2026-11-29T16:00", "temperature_2m": 20.3}}
         )
 
-        # No obj: the cli group must build the container itself, each time.
-        CliRunner().invoke(cli, ["now", "Atlantis"], catch_exceptions=False)
+        # Through bootstrap(), as the entry point hands it in, each time.
+        CliRunner().invoke(
+            cli, ["now", "Atlantis"], obj=bootstrap, catch_exceptions=False
+        )
         result = CliRunner().invoke(
-            cli, ["history", "Atlantis"], catch_exceptions=False
+            cli, ["history", "Atlantis"], obj=bootstrap, catch_exceptions=False
         )
 
         assert result.exit_code == 0
@@ -409,27 +412,27 @@ class TestWiredCommand:
         monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "0")
 
         result = CliRunner().invoke(
-            cli, ["history", "Atlantis"], catch_exceptions=False
+            cli, ["history", "Atlantis"], obj=bootstrap, catch_exceptions=False
         )
 
         assert result.exit_code == 1
         assert "REQUEST_TIMEOUT_SECONDS" in result.stderr
         assert "Traceback" not in result.stderr
-        assert result.stderr.endswith("Error: An unexpected error occurred.\n")
+        assert result.stderr.endswith(
+            "Error: Invalid configuration. See the messages above.\n"
+        )
         assert httpx_mock.get_requests() == []
 
-    def test_logs_no_traceback_for_a_configuration_error_on_its_own(
-        self, monkeypatch, caplog
-    ):
+    def test_logs_no_traceback_for_a_configuration_error_on_its_own(self, caplog):
         def failing_bootstrap():
             raise ConfigurationError("Configuration validation failed")
 
-        monkeypatch.setattr(cli_main, "bootstrap", failing_bootstrap)
-
         result = CliRunner().invoke(
-            cli, ["history", "Atlantis"], catch_exceptions=False
+            cli, ["history", "Atlantis"], obj=failing_bootstrap, catch_exceptions=False
         )
 
         assert result.exit_code == 1
-        assert result.stderr == "Error: An unexpected error occurred.\n"
+        assert (
+            result.stderr == "Error: Invalid configuration. See the messages above.\n"
+        )
         assert [record for record in caplog.records if record.exc_info] == []
