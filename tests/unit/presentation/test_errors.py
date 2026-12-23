@@ -1,5 +1,8 @@
 """Unit tests for the error mapping shared by every interface."""
 
+import logging
+import sqlite3
+
 import pytest
 
 from weather_analytics_dashboard.domain import (
@@ -17,6 +20,7 @@ from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
     error_message_for,
+    log_domain_error,
 )
 
 
@@ -120,3 +124,51 @@ class TestErrorMessageFor:
     )
     def test_uses_a_generic_message_without_the_exception_details(self, exc, expected):
         assert error_message_for(exc) == expected
+
+
+class TestLogDomainError:
+    """How a domain error is logged, whichever interface it reached."""
+
+    LOGGER = logging.getLogger("tests.interface")
+
+    def test_names_the_action_and_logs_with_the_logger_of_the_interface(self, caplog):
+        log_domain_error(self.LOGGER, LocationNotFoundError("Atlantis"), "Request")
+
+        [record] = caplog.records
+        assert record.name == "tests.interface"
+        assert record.getMessage() == (
+            "Request failed with LocationNotFoundError: Location not found: Atlantis"
+        )
+
+    def test_logs_an_error_the_user_can_understand_as_a_warning(self, caplog):
+        log_domain_error(self.LOGGER, LocationNotFoundError("Atlantis"), "Command")
+
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+        assert caplog.records[0].exc_info is None
+
+    def test_logs_an_internal_error_with_its_traceback(self, caplog):
+        exc = ProviderInvalidRequestError()
+
+        log_domain_error(self.LOGGER, exc, "Command")
+
+        assert [r.levelno for r in caplog.records] == [logging.ERROR]
+        assert caplog.records[0].exc_info[1] is exc
+
+    def test_logs_a_storage_error_as_its_root_cause_and_its_traceback_at_debug(
+        self, caplog
+    ):
+        caplog.set_level(logging.DEBUG)
+        exc = HistoryStorageError("Could not read the history")
+        exc.__cause__ = sqlite3.OperationalError("database is locked")
+
+        log_domain_error(self.LOGGER, exc, "Command")
+
+        error, debug = caplog.records
+        assert error.levelno == logging.ERROR
+        assert error.getMessage() == (
+            "Command failed with HistoryStorageError: "
+            "OperationalError: database is locked"
+        )
+        assert error.exc_info is None
+        assert debug.levelno == logging.DEBUG
+        assert debug.exc_info[1] is exc

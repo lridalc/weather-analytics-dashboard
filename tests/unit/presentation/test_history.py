@@ -1,6 +1,8 @@
-"""Unit tests for the history grouping shared by every interface."""
+"""Unit tests for the history rules shared by the interfaces."""
 
 from datetime import UTC, date, datetime, timedelta
+
+import pytest
 
 from weather_analytics_dashboard.domain import (
     DailyForecast,
@@ -10,8 +12,11 @@ from weather_analytics_dashboard.domain import (
     WeatherData,
 )
 from weather_analytics_dashboard.presentation.history import (
+    QUERY_TYPE_CURRENT,
+    QUERY_TYPE_FORECAST,
     PlaceHistory,
     group_by_place,
+    summarize,
 )
 
 LONDON = ResolvedLocation(name="London", region="England", country_code="GB")
@@ -112,3 +117,40 @@ class TestGroupByPlace:
 
     def test_returns_an_empty_tuple_for_no_entries(self):
         assert group_by_place([]) == ()
+
+
+class TestSummarize:
+    """Type and one-line summary of a saved query."""
+
+    def test_current_weather_gives_its_temperature_and_time(self):
+        entry = make_current(LONDON, minute=5)
+
+        assert summarize(entry.result) == (
+            QUERY_TYPE_CURRENT,
+            "6.0 °C at 2026-12-19 09:05 UTC",
+        )
+
+    @pytest.mark.parametrize(
+        ("days", "expected"),
+        [
+            (0, "0 days"),
+            (1, "1 day, 2026-12-19"),
+            (3, "3 days, 2026-12-19 to 2026-12-21"),
+        ],
+    )
+    def test_forecast_gives_its_number_of_days_and_dates(self, days, expected):
+        forecast = ForecastData(
+            location="london",
+            resolved_location=LONDON,
+            daily_forecasts=tuple(
+                DailyForecast(
+                    date=date(2026, 12, 19) + timedelta(days=offset),
+                    min_temperature=3.0,
+                    max_temperature=8.0,
+                    avg_temperature=5.5,
+                )
+                for offset in range(days)
+            ),
+        )
+
+        assert summarize(forecast) == (QUERY_TYPE_FORECAST, expected)
