@@ -22,18 +22,20 @@ from weather_analytics_dashboard.config.constants import (
 from weather_analytics_dashboard.domain import (
     DailyForecast,
     DomainError,
-    ForecastData,
     HistoryEntry,
-    HistoryStorageError,
-    ResolvedLocation,
-    WeatherData,
 )
 from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
     error_message_for,
+    log_domain_error,
 )
-from weather_analytics_dashboard.presentation.history import group_by_place
+from weather_analytics_dashboard.presentation.formatting import format_place
+from weather_analytics_dashboard.presentation.history import (
+    QUERY_TYPE_FORECAST,
+    group_by_place,
+    summarize,
+)
 from weather_analytics_dashboard.presentation.use_cases import BuildUseCases, UseCases
 from weather_analytics_dashboard.presentation.validation import (
     InvalidInputError,
@@ -70,9 +72,7 @@ _TEMPERATURE_COLUMN_WIDTH = 6
 # History table: when each query was made, as YYYY-MM-DD HH:mm, and its type, as
 # wide as its longest value, "forecast".
 _QUERIED_AT_COLUMN_WIDTH = len("YYYY-MM-DD HH:mm")
-_QUERY_TYPE_CURRENT = "current"
-_QUERY_TYPE_FORECAST = "forecast"
-_QUERY_TYPE_COLUMN_WIDTH = len(_QUERY_TYPE_FORECAST)
+_QUERY_TYPE_COLUMN_WIDTH = len(QUERY_TYPE_FORECAST)
 
 
 def _validate_location(
@@ -102,11 +102,6 @@ def _validate_days(ctx: click.Context, param: click.Parameter, days: str) -> int
         raise click.BadParameter(str(exc)) from exc
 
 
-def _format_place(place: ResolvedLocation) -> str:
-    parts = (place.name, place.region, place.country_code)
-    return ", ".join(part for part in parts if part)
-
-
 def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[str]:
     width = _TEMPERATURE_COLUMN_WIDTH
     header = (
@@ -121,24 +116,6 @@ def _format_forecast_table(daily_forecasts: tuple[DailyForecast, ...]) -> list[s
     return [header, *rows]
 
 
-def _summarize(result: WeatherData | ForecastData) -> tuple[str, str]:
-    """Return the type of a saved query and its one-line summary."""
-    if isinstance(result, WeatherData):
-        return (
-            _QUERY_TYPE_CURRENT,
-            f"{result.temperature} °C at {result.timestamp:%Y-%m-%d %H:%M} UTC",
-        )
-    days = result.daily_forecasts
-    if not days:
-        # The provider never returns one, but a saved result may come from another
-        # version or be written by hand.
-        return _QUERY_TYPE_FORECAST, "0 days"
-    first, last = days[0].date, days[-1].date
-    if len(days) == 1:
-        return _QUERY_TYPE_FORECAST, f"1 day, {first}"
-    return _QUERY_TYPE_FORECAST, f"{len(days)} days, {first} to {last}"
-
-
 def _format_history_table(entries: tuple[HistoryEntry, ...]) -> list[str]:
     header = (
         f"{'Queried at (UTC)':<{_QUERIED_AT_COLUMN_WIDTH}}  "
@@ -146,7 +123,7 @@ def _format_history_table(entries: tuple[HistoryEntry, ...]) -> list[str]:
     )
     rows = []
     for entry in entries:
-        query_type, summary = _summarize(entry.result)
+        query_type, summary = summarize(entry.result)
         rows.append(
             f"{entry.queried_at:%Y-%m-%d %H:%M}  "
             f"{query_type:<{_QUERY_TYPE_COLUMN_WIDTH}}  {summary}"
@@ -157,32 +134,6 @@ def _format_history_table(entries: tuple[HistoryEntry, ...]) -> list[str]:
 def _note_not_saved() -> None:
     # On stderr, like the note on missing days: stdout keeps only the weather.
     click.echo("Note: this query could not be saved to the history.", err=True)
-
-
-def _log_domain_error(exc: DomainError) -> None:
-    """Log a domain error, with its traceback when it becomes INTERNAL_ERROR.
-
-    A history storage error is the exception: its root cause, on one line, already
-    says what to fix, and its traceback through the database library is left for
-    DEBUG.
-    """
-    if isinstance(exc, HistoryStorageError):
-        cause = exc.root_cause
-        logger.error(
-            "Command failed with %s: %s: %s",
-            type(exc).__name__,
-            type(cause).__name__,
-            cause,
-        )
-        logger.debug("Traceback of the history storage error", exc_info=exc)
-    elif error_code_for(exc) is ErrorCode.INTERNAL_ERROR:
-        # The user only gets the generic message: the traceback, with the
-        # chained cause, is what is left to find out what failed.
-        logger.error(
-            "Command failed with %s: %s", type(exc).__name__, exc, exc_info=exc
-        )
-    else:
-        logger.warning("Command failed with %s: %s", type(exc).__name__, exc)
 
 
 def _fail(exc: Exception) -> NoReturn:
@@ -213,7 +164,7 @@ def _run_query[T](
         active = build_use_cases()
         return asyncio.run(query_and_close(active))
     except DomainError as exc:
-        _log_domain_error(exc)
+        log_domain_error(logger, exc, "Command")
         _fail(exc)
     except ConfigurationError:
         # get_settings() has already logged what is wrong, so the last line points
@@ -254,7 +205,7 @@ def now(
         ),
     )
     weather = outcome.result
-    click.echo(_format_place(weather.resolved_location))
+    click.echo(format_place(weather.resolved_location))
     click.echo(f"Temperature: {weather.temperature} °C")
     click.echo(f"Time: {weather.timestamp:%Y-%m-%d %H:%M} UTC")
     if not outcome.saved:
@@ -295,7 +246,7 @@ def forecast(
         ),
     )
     result = outcome.result
-    click.echo(_format_place(result.resolved_location))
+    click.echo(format_place(result.resolved_location))
     for line in _format_forecast_table(result.daily_forecasts):
         click.echo(line)
     # On stderr, so the table on stdout stays clean when redirected (ADR-030).
@@ -339,6 +290,6 @@ def history(
     for index, place in enumerate(group_by_place(entries)):
         if index > 0:
             click.echo()
-        click.echo(_format_place(place.resolved_location))
+        click.echo(format_place(place.resolved_location))
         for line in _format_history_table(place.entries):
             click.echo(line)

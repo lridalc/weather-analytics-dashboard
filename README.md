@@ -417,7 +417,8 @@ The code follows clean architecture, with the layers and naming defined in [ADR-
 │   │   ├── cli/
 │   │   │   └── main.py
 │   │   ├── errors.py                      # Error codes shared by every interface
-│   │   ├── history.py                     # History grouping shared by every interface
+│   │   ├── formatting.py                  # Text formatting shared by the CLI and the web
+│   │   ├── history.py                     # History rules shared by the interfaces
 │   │   ├── use_cases.py                   # What the interfaces need from the container
 │   │   └── validation.py                  # Input rules shared by every interface
 │   ├── __main__.py                        # CLI entry point (the 'weather' command)

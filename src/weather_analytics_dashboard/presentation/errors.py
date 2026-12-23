@@ -2,11 +2,14 @@
 
 Maps each exception to an error code and a message for the user. It knows nothing
 about HTTP, exit codes or HTML: each interface renders the result its own way.
+It also logs domain errors, so that every interface records them alike.
 """
 
+import logging
 from enum import StrEnum
 
 from weather_analytics_dashboard.domain import (
+    DomainError,
     HistoryStorageError,
     LocationNotFoundError,
     ProviderInvalidRequestError,
@@ -64,3 +67,30 @@ def error_message_for(exc: Exception) -> str:
             "Try its English name or add a country code (e.g., ES)."
         )
     return _GENERIC_MESSAGES[error_code_for(exc)]
+
+
+def log_domain_error(logger: logging.Logger, exc: DomainError, action: str) -> None:
+    """Log a domain error, with its traceback when it becomes INTERNAL_ERROR.
+
+    A history storage error is the exception: its root cause, on one line, already
+    says what to fix, and its traceback through the database library is left for
+    DEBUG.
+
+    Args:
+        logger: Logger of the interface, so the line says where it comes from.
+        exc: The error to log.
+        action: What failed, as the first word of the line ("Request", "Command").
+    """
+    name = type(exc).__name__
+    if isinstance(exc, HistoryStorageError):
+        cause = exc.root_cause
+        logger.error(
+            "%s failed with %s: %s: %s", action, name, type(cause).__name__, cause
+        )
+        logger.debug("Traceback of the history storage error", exc_info=exc)
+    elif error_code_for(exc) is ErrorCode.INTERNAL_ERROR:
+        # The user only gets the generic message: the traceback, with the
+        # chained cause, is what is left to find out what failed.
+        logger.error("%s failed with %s: %s", action, name, exc, exc_info=exc)
+    else:
+        logger.warning("%s failed with %s: %s", action, name, exc)

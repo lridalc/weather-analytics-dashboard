@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 
 from weather_analytics_dashboard.domain import (
     DomainError,
-    HistoryStorageError,
     LocationNotFoundError,
     ProviderInvalidRequestError,
     ProviderInvalidResponseError,
@@ -19,6 +18,7 @@ from weather_analytics_dashboard.presentation.errors import (
     ErrorCode,
     error_code_for,
     error_message_for,
+    log_domain_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -61,29 +61,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         """Return the status, code and message of a domain exception."""
-        code = error_code_for(exc)
-        if isinstance(exc, HistoryStorageError):
-            # Its root cause, on one line, already says what to fix; the traceback
-            # through the database library is left for DEBUG.
-            cause = exc.root_cause
-            logger.error(
-                "Request failed with %s: %s: %s",
-                type(exc).__name__,
-                type(cause).__name__,
-                cause,
-            )
-            logger.debug("Traceback of the history storage error", exc_info=exc)
-        elif code is ErrorCode.INTERNAL_ERROR:
-            # The user only gets the generic message: the traceback, with the
-            # chained cause, is what is left to find out what failed.
-            logger.error(
-                "Request failed with %s: %s", type(exc).__name__, exc, exc_info=exc
-            )
-        else:
-            logger.warning("Request failed with %s: %s", type(exc).__name__, exc)
+        log_domain_error(logger, exc, "Request")
         return _error_response(
             _HTTP_STATUSES.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR),
-            code,
+            error_code_for(exc),
             error_message_for(exc),
         )
 
